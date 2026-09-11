@@ -23,5 +23,24 @@
 
 int main( int argc , char** argv )
 {
-    return 1;
+
+    VerilatedContext* context = new VerilatedContext;
+    context->commandArgs(argc , argv);
+
+    context->traceEverOn(true);
+
+    VBasic_ALU* dut = new VBasic_ALU(context);
+
+    VerilatedFstC* trace = new VerilatedFstC;
+    dut->trace(trace , 99);
+    trace->open("Waveforms/Basic_ALU.fst");
+
+    return 0;
 }
+
+
+void TestRtype( VBasic_ALU* dut , VerilatedFstC* trace , VerilatedContext* context)
+{
+    
+}
+
