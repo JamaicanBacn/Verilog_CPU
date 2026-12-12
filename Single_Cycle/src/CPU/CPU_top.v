@@ -53,30 +53,9 @@ wire wb_load, wb_write;
 wire req_ready, rsp_valid, rsp_error;
 wire [31:0] rsp_data;
 wire memory_access = mem_load || mem_store;
-wire [2:0] mem_funct = mem_instruction[14:12];
-wire [1:0] byte_offset = mem_address[1:0];
-wire [4:0] lane_shift = {byte_offset, 3'b000};
-wire misaligned = (mem_funct[1:0] == 2'd1 && byte_offset[0]) ||
-                  (mem_funct[1:0] == 2'd2 && byte_offset != 2'b00);
-wire [31:0] read_lanes = rsp_data >> lane_shift;
-reg [31:0] load_value;
-reg [3:0] access_mask;
-
-always @* begin
-    case (mem_funct[1:0])
-        2'd0: access_mask = 4'b0001;
-        2'd1: access_mask = 4'b0011;
-        default: access_mask = 4'b1111;
-    endcase
-
-    case (mem_funct)
-        3'b000: load_value = {{24{read_lanes[7]}}, read_lanes[7:0]};   // LB
-        3'b001: load_value = {{16{read_lanes[15]}}, read_lanes[15:0]}; // LH
-        3'b100: load_value = {24'b0, read_lanes[7:0]};                // LBU
-        3'b101: load_value = {16'b0, read_lanes[15:0]};              // LHU
-        default: load_value = read_lanes;                           // LW
-    endcase
-end
+wire misaligned;
+wire [31:0] store_word, load_value;
+wire [3:0] store_strobes;
 
 // One instruction owns the stage registers and the single SDRAM request port
 // until retirement. Its PC and IF/ID payload stay stable through memory
@@ -156,6 +135,12 @@ MEMWB_reg memory_to_writeback (
     .RegisterWrite_out(wb_write), .MemRead_out(wb_load), .bubble_out()
 );
 
+MemoryAccess lanes (
+    .funct3(mem_instruction[14:12]), .byte_offset(mem_address[1:0]),
+    .store_data(mem_store_data), .read_data(rsp_data), .misaligned(misaligned),
+    .write_data(store_word), .write_strobes(store_strobes), .load_value(load_value)
+);
+
 // The three request sources are mutually exclusive. Each response is
 // consumed in its own state, so a stalled controller cannot repeat a store.
 wire boot_request = state == BOOT && boot_valid;
@@ -169,8 +154,8 @@ Memory_Controller #(.FREQ_HZ(FREQ_HZ)) dram (
     .req_valid(boot_request || fetch_request || data_request),
     .req_write(boot_request || (data_request && mem_store)),
     .req_addr(boot_request ? boot_address : fetch_request ? pc : mem_address),
-    .req_wdata(boot_request ? boot_data : mem_store_data << lane_shift),
-    .req_wstrb(boot_request ? 4'b1111 : access_mask << byte_offset),
+    .req_wdata(boot_request ? boot_data : store_word),
+    .req_wstrb(boot_request ? 4'b1111 : store_strobes),
     .req_ready(req_ready), .rsp_valid(rsp_valid), .rsp_error(rsp_error), .rsp_rdata(rsp_data),
     .rsp_ready(state == BOOT_RESPONSE || state == FETCH_RESPONSE || state == DATA_RESPONSE),
     .O_sdram_clk(O_sdram_clk), .O_sdram_cke(O_sdram_cke), .O_sdram_cs_n(O_sdram_cs_n),
