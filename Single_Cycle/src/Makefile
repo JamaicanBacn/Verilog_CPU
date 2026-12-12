@@ -24,7 +24,7 @@ VERILATOR_INCLUDES := -isystem "$(VERILATOR_ROOT)/include" \
 SUITES := ProgramCounter BTB InstructionDecoder DecodeTop RegFile ImmGen Basic_ALU \
           ALU_top MultiplicationUnit DivisionUnit Branch_decision_Unit ForwardingUnit \
           HarzardDetection_Control IFID_reg IDEX_reg EXMEM_reg MEMWB_reg \
-          Memory_Controller Integration CPU_top CPU_rom_top
+          Memory_Controller Integration CPU_top CPU_rom_top MachineTrap
 
 .PHONY: all build test clean lint $(SUITES) $(addprefix lint-,$(MODELS))
 all: test

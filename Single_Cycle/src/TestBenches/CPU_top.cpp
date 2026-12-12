@@ -296,3 +296,88 @@ void test_cpu_rom_top(Checks& t, VerilatedContext& context) {
         t.equal("signature in SDRAM at 0x104", board.read_word(success_address), expected, attempt);
     }
 }
+
+void test_machine_trap(Checks& t, VerilatedContext& context) {
+    constexpr unsigned mstatus = 0x300, mtvec = 0x305, mepc = 0x341, mcause = 0x342;
+    constexpr uint32_t handler_pc = 0x100;
+    constexpr uint32_t results_base = 0x400, trap_signature_addr = 0x480;
+    constexpr uint32_t trap_signature = 42;
+    enum CsrOp { csrrw = 1, csrrs, csrrc, csrrwi = 5, csrrsi, csrrci };
+
+    const auto csr = [](unsigned op, unsigned rd, unsigned address, unsigned source) {
+        return address << 20 | source << 15 | op << 12 | rd << 7 | 0x73u;
+    };
+    std::vector<uint32_t> image;
+    struct Result { const char* name; uint32_t value; };
+    std::vector<Result> results;
+    const auto emit = [&](uint32_t instruction) { image.push_back(instruction); };
+    const auto save = [&](unsigned reg, const char* name, uint32_t value) {
+        emit(rv::s(2, static_cast<int>(results_base + results.size() * 4), 0, reg));
+        results.push_back({name, value});
+    };
+
+    emit(rv::i(rv::op_imm, 0, handler_pc | 3, 1, 0));
+    emit(csr(csrrw, 2, mtvec, 1));
+    emit(csr(csrrs, 3, mtvec, 0));
+    emit(rv::i(rv::op_imm, 0, 8, 4, 0));
+    emit(csr(csrrs, 0, mstatus, 4)); // Set MIE and discard the old value.
+    const uint32_t ecall_pc = static_cast<uint32_t>(image.size() * 4);
+    emit(0x00000073); // ECALL
+
+    // Execution reaches these stores only after returning from the handler.
+    save(2, "CSRRW returned the previous mtvec", 0);
+    save(3, "mtvec selected the aligned direct-mode address", handler_pc);
+    save(5, "handler read the machine ECALL cause", 11);
+    save(6, "mepc captured the ECALL PC", ecall_pc);
+    save(7, "trap cleared MIE and saved it in MPIE", 0x1880);
+    emit(csr(csrrc, 10, mstatus, 0));
+    save(10, "MRET restored MIE and set MPIE", 0x1888);
+    emit(csr(csrrc, 11, mstatus, 4));
+    save(11, "CSRRC returned the prior status", 0x1888);
+    emit(csr(csrrs, 12, mstatus, 0));
+    save(12, "CSRRC cleared MIE", 0x1880);
+
+    emit(csr(csrrwi, 13, mepc, 8));
+    save(13, "mepc aligned the software return address", ecall_pc + 4);
+    emit(csr(csrrsi, 14, mepc, 4));
+    save(14, "CSRRSI read the old mepc", 8);
+    emit(csr(csrrci, 15, mepc, 8));
+    save(15, "CSRRCI saw the set bit", 12);
+    emit(csr(csrrsi, 16, mepc, 0));
+    save(16, "zero immediate reads the cleared mepc", 4);
+    emit(csr(csrrwi, 17, mcause, 3));
+    save(17, "mcause write returned the original cause", 11);
+    emit(csr(csrrs, 18, mcause, 0));
+    save(18, "mcause read returned the updated cause", 3);
+
+    emit(rv::i(rv::op_imm, 0, trap_signature, 31, 0));
+    emit(rv::s(2, trap_signature_addr, 0, 31));
+    emit(rv::j(0, 0));
+
+    image.resize(handler_pc / 4, 0);
+    emit(csr(csrrs, 5, mcause, 0));
+    emit(csr(csrrs, 6, mepc, 0));
+    emit(csr(csrrs, 7, mstatus, 0));
+    emit(rv::i(rv::op_imm, 0, 7, 8, 6)); // Low PC bits are discarded by the CSR write.
+    emit(csr(csrrw, 0, mepc, 8));
+    emit(0x30200073); // MRET
+
+    CpuBoard<VCPU_top> board(t, context);
+    if (!board.boot(image)) return;
+    for (unsigned cycle = 0; cycle < 2000 && !board.dut.fault &&
+         board.read_word(trap_signature_addr) != trap_signature; ++cycle)
+        board.step();
+
+    t.equal("ECALL handler returned without fault", board.dut.fault, false);
+    t.equal("resumed program wrote its signature", board.read_word(trap_signature_addr), trap_signature);
+    for (unsigned index = 0; index < results.size(); ++index) {
+        const uint32_t address = results_base + index * 4;
+        t.equal(results[index].name, board.read_word(address), results[index].value, address);
+    }
+
+    // An unsupported CSR and a reserved SYSTEM encoding use the existing fault path.
+    for (uint32_t invalid : {csr(csrrs, 1, 0xfff, 0), csr(4, 1, mstatus, 0)}) {
+        if (!board.boot({invalid}) || !board.wait_for_fault()) return;
+        t.equal("invalid SYSTEM instruction only issued its fetch", board.transfers.size(), 1, invalid);
+    }
+}

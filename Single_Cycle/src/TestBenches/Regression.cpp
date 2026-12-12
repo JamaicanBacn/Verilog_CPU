@@ -22,6 +22,7 @@ void test_memory_pins(Checks&, VerilatedContext&);
 void test_integration(Checks&, VerilatedContext&);
 void test_cpu_top(Checks&, VerilatedContext&);
 void test_cpu_rom_top(Checks&, VerilatedContext&);
+void test_machine_trap(Checks&, VerilatedContext&);
 
 int main(int argc, char** argv) {
     const struct Suite {
@@ -49,6 +50,7 @@ int main(int argc, char** argv) {
         {"Integration", test_integration},
         {"CPU_top", test_cpu_top},
         {"CPU_rom_top", test_cpu_rom_top},
+        {"MachineTrap", test_machine_trap},
     };
 
     if (argc > 2) {
