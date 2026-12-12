@@ -1,164 +1,78 @@
+#include "VBTB.h"
 #include "VProgramCounter.h"
-#include <iostream>
-#include "verilated.h"
-#include "verilated_fst_c.h"
-#include "macros.h"
-#include <stdint.h>
+#include "TestSupport.h"
 
-
-struct expectedOutputs {
-    uint32_t pc_in;
-    uint32_t pc_out;
-};
-
-
-expectedOutputs expected = {0};
-
-void counter_test( VerilatedContext* context, VProgramCounter* dut,
-                    VerilatedFstC* trace);
-void halt_test( VerilatedContext* context, VProgramCounter* dut,
-                    VerilatedFstC* trace);
-void reset_test( VerilatedContext* context, VProgramCounter* dut,
-                    VerilatedFstC* trace);
-void write_test( VerilatedContext* context, VProgramCounter* dut,
-                    VerilatedFstC* trace);
-
-int main( int argc , char** argv )
-{
-    VerilatedContext* context = new VerilatedContext;
-    context->commandArgs(argc , argv);
-
-    context->traceEverOn(true);
-
-    VProgramCounter* dut = new VProgramCounter{context};
-    VerilatedFstC* trace = new VerilatedFstC;
-    dut->trace(trace , 99);
-    trace->open("Waveforms/ProgramCounter.fst");
-
-
-    counter_test(context, dut, trace);
-    halt_test(context, dut, trace);
-    write_test(context, dut, trace);
-
-
-    delete dut;
-    delete trace;
-    delete context;
-
-    return 1;
-}
-
-void checkOutput( VerilatedContext* context, VProgramCounter* dut, expectedOutputs expected)
-{
-    if( dut->PC_output == expected.pc_out)
-    {
-        std::cout << "[PASS] Test at t=" << context->time() << std::endl;
+void test_pc(Checks& t, VerilatedContext& context) {
+    VProgramCounter dut(&context);
+    dut.halt = 0;
+    dut.PcWrite = 0;
+    dut.Src1 = 0;
+    dut.reset = 1;
+    tick(dut);
+    dut.reset = 0;
+    for (unsigned i = 1; i <= 20; ++i) {
+        tick(dut);
+        t.equal("sequential PC", dut.PC_output, 4 * i, i);
     }
-    else
-    {
-        std::cout << "[FAIL] Test at t=" << context->time() << " (pc_out=" << dut->PC_output
-                  << ")" << std::endl;
-
-        std::cout << "[Expected] Test at t=" << context->time() << " (pc_out=" << expected.pc_out
-                  << ", pc_in=" << expected.pc_in << ")" << std::endl;
-    }
+    dut.halt = 1;
+    tick(dut);
+    t.equal("halt holds PC", dut.PC_output, 80);
+    dut.PcWrite = 1;
+    dut.Src1 = 0xfffffffc;
+    tick(dut);
+    t.equal("redirect overrides halt", dut.PC_output, 0xfffffffcu);
+    dut.PcWrite = dut.halt = 0;
+    tick(dut);
+    t.equal("wraparound", dut.PC_output, 0);
+    tick(dut);
+    dut.PcWrite = 1;
+    dut.Src1 = 0x124;
+    dut.reset = 1;
+    dut.eval();
+    t.equal("asynchronous reset", dut.PC_output, 0);
+    tick(dut);
+    t.equal("reset overrides redirect", dut.PC_output, 0);
+    dut.reset = 0;
+    tick(dut);
+    t.equal("redirect after reset", dut.PC_output, 0x124);
 }
 
-
-void counter_test( VerilatedContext* context, VProgramCounter* dut,
-                    VerilatedFstC* trace)
-{
-        // 20 clock ccycles
-
-        dut->clk = LOW;
-        dut->eval();
-        trace->dump(context->time());
-        context->timeInc(CLK_HALF_PERIOD);
-
-        for( int i = 0; i < 20; i++)
-        {
-            dut->clk = HIGH;
-            dut->eval();
-            trace->dump(context->time());
-            context->timeInc(CLK_HALF_PERIOD);
-            expected.pc_out += 4;
-
-            dut->clk = LOW;
-            dut->eval();
-            trace->dump(context->time());
-            context->timeInc(CLK_HALF_PERIOD);
-        }
-
-        checkOutput(context, dut, expected);
-}
-
-void halt_test( VerilatedContext* context, VProgramCounter* dut,
-                    VerilatedFstC* trace)
-{
-        // 20 clock ccycles
-
-        dut->halt = HIGH;
-        for( int i = 0; i < 20; i++)
-        {
-            dut->clk = HIGH;
-            dut->eval();
-            trace->dump(context->time());
-            context->timeInc(CLK_HALF_PERIOD);
-            
-            dut->clk = LOW;
-            dut->eval();
-            trace->dump(context->time());
-            context->timeInc(CLK_HALF_PERIOD);
-        }
-
-        checkOutput(context, dut, expected);
-
-        dut->reset = HIGH;
-        dut->clk = HIGH;
-        dut->eval();
-        trace->dump(context->time());
-
-        context->timeInc(CLK_HALF_PERIOD);
-
-        dut->reset = LOW;
-        dut->clk = LOW;
-        dut->eval();
-        trace->dump(context->time());
-
-        context->timeInc(CLK_HALF_PERIOD);
-
-}
-
-void write_test( VerilatedContext* context, VProgramCounter* dut,
-                    VerilatedFstC* trace)
-{
-        // 20 clock ccycles
-
-        expected.pc_out = 0x7FFFFFFF;
-
-        dut->halt = LOW;
-        dut->PcWrite = HIGH;
-        dut->Src1 = 0x7FFFFFFF;
-        dut->clk = HIGH;
-        dut->eval();
-        trace->dump(context->time());
-        context->timeInc(CLK_HALF_PERIOD);
-
-        dut->clk = LOW;
-        dut->eval();
-        trace->dump(context->time());
-        context->timeInc(CLK_HALF_PERIOD);
-
-
-        checkOutput(context, dut, expected);
-
-        context->timeInc(CLK_HALF_PERIOD);
-
-        dut->reset = HIGH;
-        dut->clk = HIGH;
-        dut->eval();
-        trace->dump(context->time());
-        
-        context->timeInc(CLK_HALF_PERIOD);
-
+void test_btb(Checks& t, VerilatedContext& context) {
+    VBTB dut(&context);
+    dut.reset = 1;
+    dut.update_en = 0;
+    tick(dut);
+    dut.reset = 0;
+    auto lookup = [&](uint32_t address, bool hit, uint32_t target) {
+        dut.lookup_pc = address;
+        dut.eval();
+        t.equal("tag match", dut.hit, hit, address);
+        t.equal("prediction target", dut.target, target, address);
+    };
+    auto update = [&](uint32_t address, bool taken, uint32_t target) {
+        dut.branch_pc = address;
+        dut.Branch = taken;
+        dut.BranchAddr_in = target;
+        tick(dut);
+    };
+    lookup(0, false, 0);
+    update(0, true, 0x100);
+    lookup(0, false, 0);
+    dut.update_en = 1;
+    update(0, true, 0x100);
+    update(2, true, 0x200);
+    lookup(0, true, 0x100);
+    lookup(2, true, 0x200);
+    lookup(32, false, 0);
+    update(32, false, 0);
+    lookup(0, true, 0x100);
+    update(32, true, 0);
+    lookup(32, true, 0);
+    lookup(0, false, 0);
+    update(32, false, 0);
+    lookup(32, false, 0);
+    lookup(2, true, 0x200);
+    dut.reset = 1;
+    update(2, true, 0x300);
+    lookup(2, false, 0);
 }

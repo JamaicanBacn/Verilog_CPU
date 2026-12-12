@@ -1,336 +1,115 @@
 #include "VDecodeTop.h"
-#include "verilated.h"
-#include "verilated_fst_c.h"
-#include "include_top.h"
-#include <iostream>
-#include <stdint.h>
+#include "VImmGen.h"
+#include "VImm_gen.h"
+#include "VRegFile.h"
+#include "Encodings.h"
+#include "TestSupport.h"
+#include <random>
 
-struct ExpectedOutputs {
-    uint8_t rs1_addr_out;
-    uint8_t rs2_addr_out;
-    uint8_t rd_addr_out;
-    uint8_t memread_out;
-    uint8_t memwrite_out;
-    uint8_t regwrite_out;
-    uint8_t branch_out;
-    uint8_t bubble_out;
-    uint8_t alusrc;
-    uint8_t aluop;
-
-    uint32_t rs1_data_out;
-    uint32_t rs2_data_out;
-    uint32_t Imm_out;
-};
-
-int passed_tests = 0;
-int failed_tests = 0;
-
-uint32_t Regfile[32] = {0};
-ExpectedOutputs expected = {0};
-
-
-
-bool check_outputs(VDecodeTop* dut, const ExpectedOutputs& expected);
-void RegfileTest( VDecodeTop* dut, VerilatedFstC* trace, VerilatedContext* context);
-
-void run_test(VDecodeTop* dut, VerilatedFstC* trace,
-              VerilatedContext* context,
-              uint32_t instruction,
-              const char* test_name,
-              const ExpectedOutputs& expected);
-              
-void expectedOutputs(uint32_t instr);
-void Results();
-
-int main(int argc, char** argv)
-{
-    VerilatedContext* context = new VerilatedContext;
-    context->commandArgs(argc, argv);
-
-    context->traceEverOn(true);
-
-    VDecodeTop* dut = new VDecodeTop{context};
-
-    VerilatedFstC* trace = new VerilatedFstC;
-    dut->trace(trace, 99);
-    trace->open("Waveforms/DecoderTop.fst");
-
-    RegfileTest( dut , trace , context);
-
-
-
-
-    trace->close();
-
-    delete trace;
-    delete dut;
-    delete context;
-
-    return 0;
-}
-
-bool check_outputs(VDecodeTop* dut, const ExpectedOutputs& expected)
-{
-    return dut->rs1_addr_out == expected.rs1_addr_out &&
-           dut->rs2_addr_out == expected.rs2_addr_out &&
-           dut->rd_addr_out == expected.rd_addr_out &&
-           dut->memread_out == expected.memread_out &&
-           dut->memwrite_out == expected.memwrite_out &&
-           dut->regwrite_out == expected.regwrite_out &&
-           dut->branch_out == expected.branch_out &&
-           dut->bubble_out == expected.bubble_out &&
-           dut->alusrc == expected.alusrc &&
-           dut->aluop == expected.aluop &&
-           dut->rs1_data_out == expected.rs1_data_out &&
-           dut->rs2_data_out == expected.rs2_data_out &&
-           dut->Imm_out == expected.Imm_out;
-}
-
-void run_test(VDecodeTop* dut, VerilatedFstC* trace,
-              VerilatedContext* context, uint32_t instruction,
-              const char* test_name)
-{
-    if (check_outputs(dut, expected)) {
-        std::cout << "[PASS] " << test_name << std::endl;
-        ++passed_tests;
-    } else {
-        std::cout << "[FAIL]     " << test_name << " at t=" << context->time()
-                  << " (rs1=" << static_cast<int>(dut->rs1_addr_out)
-                  << ", rs2=" << static_cast<int>(dut->rs2_addr_out)
-                  << ", rd=" << static_cast<int>(dut->rd_addr_out)
-                  << ", memread=" << static_cast<int>(dut->memread_out)
-                  << ", memwrite=" << static_cast<int>(dut->memwrite_out)
-                  << ", regwrite=" << static_cast<int>(dut->regwrite_out)
-                  << ", branch=" << static_cast<int>(dut->branch_out)
-                  << ", bubble=" << static_cast<int>(dut->bubble_out)
-                  << ", alusrc=" << static_cast<int>(dut->alusrc)
-                  << ", aluop=" << static_cast<int>(dut->aluop)
-                  << ", rs1_data" << static_cast<int>(dut->rs1_data_out)
-                  << ", rs2_data" << static_cast<int>(dut->rs2_data_out)
-                  << ", Imm" << ")" << static_cast<int>(dut->Imm_out) << std::endl;
-
-        std::cout << "[Expected] " << test_name << " at t=" << context->time()
-                  << " (rs1=" << static_cast<int>(expected.rs1_addr_out)
-                  << ", rs2=" << static_cast<int>(expected.rs2_addr_out)
-                  << ", rd=" << static_cast<int>(expected.rd_addr_out)
-                  << ", memread=" << static_cast<int>(expected.memread_out)
-                  << ", memwrite=" << static_cast<int>(expected.memwrite_out)
-                  << ", regwrite=" << static_cast<int>(expected.regwrite_out)
-                  << ", branch=" << static_cast<int>(expected.branch_out)
-                  << ", bubble=" << static_cast<int>(expected.bubble_out)
-                  << ", alusrc=" << static_cast<int>(expected.alusrc)
-                  << ", aluop=" << static_cast<int>(expected.aluop)  
-                  << ", rs1_data" << static_cast<int>(expected.rs1_data_out)
-                  << ", rs2_data" << static_cast<int>(expected.rs2_data_out)
-                  << ", Imm" << ")" << static_cast<int>(expected.Imm_out) << std::endl;
-        ++failed_tests;
+void test_immediates(Checks& t, VerilatedContext& context) {
+    VImmGen dut(&context);
+    VImm_gen wrapper(&context, "wrapper");
+    auto check = [&](uint32_t bits, uint32_t expected) {
+        dut.instruction_in = wrapper.instruction_in = bits;
+        dut.eval();
+        wrapper.eval();
+        t.equal("immediate", dut.Imm_out, expected, bits);
+        t.equal("immediate wrapper", wrapper.Imm_out, expected, bits);
+    };
+    for (int offset = -2048; offset <= 2047; ++offset) {
+        check(rv::i(rv::op_imm, 0, offset), offset);
+        check(rv::i(rv::load, 2, offset), offset);
+        check(rv::i(rv::jalr, 0, offset), offset);
+        check(rv::s(2, offset), offset);
     }
-
-    context->timeInc(1);
-}
-
-void runRegfile(VDecodeTop* dut, VerilatedFstC* trace,
-              VerilatedContext* context, uint32_t instruction,
-              const char* test_name)
-{
-   
-
-}
-
-
-void expectedOutputs( uint32_t instr)
-{
-    expected.rs1_addr_out = (instr >> 15) & 0x1F;
-    expected.rs2_addr_out = (instr >> 20) & 0x1F;
-    expected.rd_addr_out  = (instr >> 7) & 0x1F;
-
-    expected.rs1_data_out = Regfile[expected.rs1_addr_out];
-    expected.rs2_data_out = Regfile[expected.rs2_addr_out];
-
-    Instruction instruction = parse_instruction(instr);
-    
-    uint32_t I_imm = sign_extend_number( (instr >> 20) , 12 );
-    uint32_t B_imm = get_branch_offset( instruction );
-    uint32_t J_imm = get_jump_offset( instruction );
-    uint32_t SL_imm = get_store_offset( instruction );
-    uint32_t LUI_imm = sign_extend_number( (instr >> 10) , 20);
-
-    switch( instruction.rtype.opcode ) {
-
-        case R_opcode : 
-
-            expected.memread_out  = LOW;
-            expected.memwrite_out = LOW;
-            expected.regwrite_out = HIGH;
-            expected.branch_out = LOW;
-            expected.bubble_out = LOW;
-            expected.alusrc = 0b00; // for using rs2
-            expected.Imm_out = 0; 
-            break;
-        
-        case I_opcode :
-            expected.memread_out = LOW;
-            expected.memwrite_out = LOW;
-            expected.regwrite_out = HIGH;
-            expected.branch_out = LOW;
-            expected.bubble_out = LOW;
-            expected.alusrc = 0b01;
-            expected.Imm_out = I_imm;
-            break;
-        
-        case L_opcode :
-            expected.memread_out = HIGH;
-            expected.memwrite_out = LOW;
-            expected.regwrite_out = HIGH;
-            expected.branch_out = LOW;
-            expected.bubble_out = LOW;
-            expected.alusrc = 0b01;
-            expected.aluop = ADD_OP;
-            expected.Imm_out = SL_imm;
-            break;
-
-        case S_opcode :
-            expected.memread_out = LOW;
-            expected.memwrite_out = HIGH;
-            expected.regwrite_out = LOW;
-            expected.branch_out = LOW;
-            expected.bubble_out = LOW;
-            expected.alusrc = 0b01;
-            expected.aluop = ADD_OP;
-            expected.Imm_out = SL_imm;
-            break;
-        
-        case B_opcode : 
-            expected.memread_out = LOW;
-            expected.memwrite_out = LOW;
-            expected.regwrite_out = LOW;
-            expected.branch_out = LOW;
-            expected.bubble_out = LOW;
-            expected.alusrc = 0b00;
-            expected.aluop = NoOP;
-            expected.Imm_out = B_imm;
-            break;
-        
-        case JAL_opcode : 
-            expected.memread_out = LOW;
-            expected.memwrite_out = LOW;
-            expected.regwrite_out = HIGH;
-            expected.branch_out = HIGH;
-            expected.bubble_out = LOW;
-            expected.alusrc = 0b01;
-            expected.aluop = NoOP;
-            expected.Imm_out = J_imm;
-            break;
-        
-        case JALR_opcode : 
-            expected.memread_out = LOW;
-            expected.memwrite_out = HIGH;
-            expected.regwrite_out = LOW;
-            expected.branch_out = HIGH;
-            expected.bubble_out = LOW;
-            expected.alusrc = 0b01;
-            expected.aluop = NoOP;
-            expected.Imm_out = I_imm;
-            break;
-        
-        case LUI_opcode :
-            expected.memread_out = LOW;
-            expected.memwrite_out = LOW;
-            expected.regwrite_out = HIGH;
-            expected.branch_out = LOW;
-            expected.bubble_out = LOW;
-            expected.alusrc = 0b01;
-            expected.aluop = NoOP;
-            expected.Imm_out = LUI_imm; 
-            break;
-        
-        case AUIPC_opcode :
-            expected.memread_out = LOW;
-            expected.memwrite_out = LOW;
-            expected.regwrite_out = HIGH;
-            expected.branch_out = HIGH;
-            expected.bubble_out = LOW;
-            expected.alusrc = 0b01;
-            expected.aluop = ADD_OP;
-            expected.Imm_out = LUI_imm;
-            break;
-        
-        case ECALL_opcode :
-            expected.memread_out = LOW;
-            expected.memwrite_out = LOW;
-            expected.regwrite_out = LOW;
-            expected.branch_out = LOW;
-            expected.bubble_out = LOW;
-            expected.alusrc = 0b01;
-            expected.aluop = NoOP;
-            break;
-        
-        default :
-            expected.memread_out = LOW;
-            expected.memwrite_out = LOW;
-            expected.regwrite_out = LOW;
-            expected.branch_out = LOW;
-            expected.bubble_out = LOW;
-            expected.alusrc = 0b00;
-            expected.aluop = NoOP;
-            break;
+    for (int offset = -4096; offset <= 4094; offset += 2)
+        check(rv::b(0, offset), offset);
+    for (int offset : {-1048576, -1048574, -2048, -2, 0, 2, 1048574})
+        check(rv::j(offset), offset);
+    for (int bit = 1; bit < 20; ++bit)
+        check(rv::j(1 << bit), 1 << bit);
+    std::mt19937 rng(0x1a296u);
+    for (unsigned n = 0; n < 1024; ++n) {
+        const int offset = static_cast<int>(rng() & 0xffffe) - 1048576 * (n & 1);
+        check(rv::j(offset), offset);
+        const uint32_t upper = rng() & 0xfffff000u;
+        check(rv::u(rv::lui, upper), upper);
+        check(rv::u(rv::auipc, upper), upper);
     }
-
+    check(rv::r(1, 7, 31, 31, 31), 0);
+    check(0xffffffffu, 0);
 }
 
-void RegfileTest( VDecodeTop* dut, VerilatedFstC* trace, VerilatedContext* context)
-{
-    std::cout << "\nRegFile Write Test\n" << std::endl;
-    
-    dut->clk = LOW;
-    dut->write_en = HIGH;
-
-    bool passed = true;
-
-    for( int i = 1; i < 32 ; i++)
-    {
-
-        dut->writeData = i;
-        dut->writeAddr = i;
-        dut->eval();
-        trace->dump(context->time());
-        context->timeInc(CLK_HALF_PERIOD);
-
-        dut->clk = HIGH;
-        dut->eval();
-        trace->dump(context->time());
-        context->timeInc(CLK_HALF_PERIOD);
-
-        Regfile[i] = i;
-
-        dut->clk = LOW;
-        dut->eval();
-    }
-    
-    dut->write_en = LOW;
-
-    for( int i = 1; i < 32 ; i++ )
-    {
-        dut->instruction_in = i << 15;
-        dut->eval();
-        trace->dump(context->time());
-        context->timeInc(NS);
-
-        std::cout << i << std::endl;
-
-        if( Regfile[i] != dut->rs1_data_out)
-        {
-            passed = false;
+void test_regs(Checks& t, VerilatedContext& context) {
+    VRegFile dut(&context);
+    dut.reset = 1;
+    dut.write_en = 0;
+    tick(dut);
+    dut.reset = 0;
+    auto read_pairs = [&](bool cleared) {
+        for (unsigned i = 0; i < 32; ++i) {
+            dut.rs1_addr = i;
+            dut.rs2_addr = 31 - i;
+            dut.eval();
+            t.equal("read port 1", dut.rs1_out, cleared || !i ? 0 : 0xba000000u + i, i);
+            t.equal("read port 2", dut.rs2_out, cleared || i == 31 ? 0 : 0xba000000u + 31 - i, i);
         }
-
-
+    };
+    read_pairs(true);
+    dut.write_en = 1;
+    for (unsigned i = 0; i < 32; ++i) {
+        dut.write_addr = dut.rs1_addr = dut.rs2_addr = i;
+        dut.data_in = 0xba000000u + i;
+        dut.eval();
+        t.equal("no write before rising edge", dut.rs1_out, 0, i);
+        tick(dut);
+        t.equal("read after write", dut.rs2_out, i ? dut.data_in : 0, i);
     }
-
-
-    if( passed ) std::cout << "[PASS] " << "Regfile Test" << std::endl ;
-    else {  std::cout << "[FAILED] " << "Regfile Test" << std::endl;
+    dut.write_en = 0;
+    dut.write_addr = 31;
+    dut.data_in = 0;
+    tick(dut);
+    read_pairs(false);
+    dut.write_en = dut.reset = 1;
+    dut.write_addr = 8;
+    dut.data_in = 0xffffffffu;
+    tick(dut);
+    read_pairs(true);
 }
- 
 
-
+void test_decode_top(Checks& t, VerilatedContext& context) {
+    VDecodeTop dut(&context);
+    dut.reset = 1;
+    dut.write_en = 0;
+    tick(dut);
+    dut.reset = 0;
+    dut.write_en = 1;
+    dut.writeAddr = 2;
+    dut.writeData = 0x80000000u;
+    tick(dut);
+    dut.writeAddr = 3;
+    dut.writeData = 0x12345678u;
+    tick(dut);
+    dut.write_en = 0;
+    dut.instruction_in = rv::s(2, -16);
+    dut.eval();
+    t.equal("instruction passthrough", dut.instruction_out, dut.instruction_in);
+    t.equal("store base register", dut.rs1_addr_out, 2);
+    t.equal("store data register", dut.rs2_addr_out, 3);
+    t.equal("store base value", dut.rs1_data_out, 0x80000000u);
+    t.equal("store data value", dut.rs2_data_out, 0x12345678u);
+    t.equal("store offset", dut.Imm_out, 0xfffffff0u);
+    t.equal("store flags", dut.memwrite_out | dut.regwrite_out << 1 | dut.memread_out << 2, 1);
+    dut.instruction_in = rv::i(rv::jalr, 0, -17, 31, 3);
+    dut.eval();
+    t.equal("JALR register", dut.rd_addr_out, 31);
+    t.equal("JALR base data", dut.rs1_data_out, 0x12345678u);
+    t.equal("JALR immediate", dut.Imm_out, 0xffffffefu);
+    t.equal("JALR flags", dut.memwrite_out | dut.regwrite_out << 1 | dut.branch_out << 2, 6);
+    t.equal("JALR link source", dut.alusrc, rv::link);
+    dut.instruction_in = 0xffffffffu;
+    dut.eval();
+    t.equal("unsupported operation bubbles", dut.bubble_out, 1);
+    t.equal("unsupported operation has no side effects",
+            dut.memwrite_out | dut.memread_out | dut.regwrite_out | dut.branch_out, 0);
 }

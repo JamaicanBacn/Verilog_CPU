@@ -1,89 +1,49 @@
-
-
-
-
-module DivisionUnit
-(
-    input wire clk,
-    input wire start,
-    input wire reset,
-    input wire[31:0] rs1,
-    input wire[31:0] rs2,
-    input wire _signed,
-    input wire Div,
-
-    output wire[31:0] result,
+module DivisionUnit (
+    input wire clk, start, reset,
+    input wire [31:0] rs1, rs2,
+    input wire _signed, Div,
+    output reg [31:0] result,
     output reg busy
 );
 
-// restoring division
-wire[31:0] abs_rs1 = _signed && rs1[31] ? ~rs1 + 1 :  rs1;
-wire[31:0] abs_rs2 = _signed && rs2[31] ? ~rs2 + 1 :  rs2; 
+reg [31:0] divisor, quotient, remainder;
+reg [4:0] step;
+reg negate_quotient, negate_remainder, select_quotient;
 
-reg signed [63:0] divisor; 
-reg signed [63:0] remainder;
-reg signed [31:0] quotient;
-reg signed [6:0] counter;
+wire negative_a = _signed && rs1[31];
+wire negative_b = _signed && rs2[31];
+wire [32:0] shifted_remainder = {remainder, quotient[31]};
+wire [32:0] difference = shifted_remainder - {1'b0, divisor};
+wire [31:0] next_remainder = difference[32] ? shifted_remainder[31:0] : difference[31:0];
+wire [31:0] next_quotient = {quotient[30:0], !difference[32]};
 
-assign result = Div ? rs1[31] ^ rs2[31] ? ~quotient + 1 : quotient : remainder;
-
-
-initial begin
-   divisor = 0;
-   remainder = 0;
-   quotient = 0;
-   counter = 0; 
-end
-
-
-always @(posedge clk && rs1 != 0 && rs2 != 0) begin
-
-    if (counter > 32) begin
-        busy = 0;
-        counter = 0;
-    end
-    else if( busy ) begin
-        
-        quotient = quotient << 1;
-
-        if( remainder - divisor >= 0) begin
-            remainder = remainder - divisor;
-            quotient[0] = 1; 
-        end
-        else begin
-            quotient[0] = 0;
-        end
-
-        divisor = divisor >> 1;
-        counter = counter + 1;
-            
-    end
-    else if (start) begin
-        divisor[63:32] = abs_rs2;
-        divisor[31:0] = 0;
-
-        remainder[63:32] = 0;
-        remainder = abs_rs1;
-
-        quotient = 0;
-
-        counter = 0;
-        busy = 1;
-    end
-end
-
+// Restoring division consumes one bit per cycle, including a zero divisor.
 always @(posedge clk) begin
-    if(reset) begin
-        counter = 0;
-        remainder = 0;
-        quotient = 0;
-        divisor = 0;
-        
+    if (reset) begin
+        result <= 32'b0;
+        busy <= 1'b0;
+    end else if (busy) begin
+        if (step == 5'd31) begin
+            if (select_quotient)
+                result <= negate_quotient ? -next_quotient : next_quotient;
+            else
+                result <= negate_remainder ? -next_remainder : next_remainder;
+            busy <= 1'b0;
+        end else begin
+            remainder <= next_remainder;
+            quotient <= next_quotient;
+            step <= step + 5'd1;
+        end
+    end else if (start) begin
+        divisor <= negative_b ? -rs2 : rs2;
+        quotient <= negative_a ? -rs1 : rs1;
+        remainder <= 32'b0;
+        step <= 5'b0;
+        negate_quotient <= (negative_a ^ negative_b) && rs2 != 32'b0;
+        negate_remainder <= negative_a;
+        select_quotient <= Div;
+        busy <= 1'b1;
     end
 end
 
-
-
-
-
-endmodule;
+endmodule

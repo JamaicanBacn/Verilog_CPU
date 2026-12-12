@@ -1,0 +1,232 @@
+module CPU_top #(
+    parameter integer FREQ_HZ = 27000000
+) (
+    input wire sys_clk,
+    // The PC has asynchronous reset. The other stages sample reset on sys_clk.
+    /* verilator lint_off SYNCASYNCNET */
+    input wire reset,
+    /* verilator lint_on SYNCASYNCNET */
+
+    // Send aligned words starting at SDRAM byte address zero. Assert
+    // boot_start with boot_ready after the final word has been accepted.
+    input wire boot_valid, boot_start,
+    input wire [31:0] boot_data,
+    output wire boot_ready,
+    output wire fault,
+
+    output wire O_sdram_clk, O_sdram_cke, O_sdram_cs_n,
+    output wire O_sdram_cas_n, O_sdram_ras_n, O_sdram_wen_n,
+    inout wire [31:0] IO_sdram_dq,
+    output wire [10:0] O_sdram_addr,
+    output wire [1:0] O_sdram_ba,
+    output wire [3:0] O_sdram_dqm
+);
+
+localparam [3:0] BOOT = 0, BOOT_RESPONSE = 1,
+                 FETCH_REQUEST = 2, FETCH_RESPONSE = 3, DECODE = 4,
+                 EXECUTE = 5, EXECUTE_WAIT = 6, MEMORY = 7,
+                 DATA_RESPONSE = 8, WRITEBACK = 9, FAULT = 10;
+
+reg [3:0] state;
+reg [31:0] boot_address;
+
+wire [31:0] pc, instruction, instruction_pc;
+wire [31:0] decode_a, decode_b, decode_imm;
+wire [4:0] decode_rd, decode_op;
+wire [1:0] decode_src;
+wire decode_load, decode_store, decode_write, decode_branch, decode_bubble;
+
+wire [31:0] ex_instruction, ex_pc, ex_a, ex_b, ex_imm;
+wire [4:0] ex_rd, ex_op;
+wire [1:0] ex_src;
+wire ex_load, ex_store, ex_write, ex_branch;
+wire [31:0] alu_result, store_data, branch_target;
+wire alu_busy, branch_taken;
+
+wire [31:0] mem_instruction, mem_address, mem_store_data;
+wire [4:0] mem_rd;
+wire mem_load, mem_store, mem_write, mem_redirect;
+wire [31:0] wb_result, wb_load_data;
+wire [4:0] wb_rd;
+wire wb_load, wb_write;
+
+wire req_ready, rsp_valid, rsp_error;
+wire [31:0] rsp_data;
+wire memory_access = mem_load || mem_store;
+wire [2:0] mem_funct = mem_instruction[14:12];
+wire [1:0] byte_offset = mem_address[1:0];
+wire [4:0] lane_shift = {byte_offset, 3'b000};
+wire misaligned = (mem_funct[1:0] == 2'd1 && byte_offset[0]) ||
+                  (mem_funct[1:0] == 2'd2 && byte_offset != 2'b00);
+wire [31:0] read_lanes = rsp_data >> lane_shift;
+reg [31:0] load_value;
+reg [3:0] access_mask;
+
+always @* begin
+    case (mem_funct[1:0])
+        2'd0: access_mask = 4'b0001;
+        2'd1: access_mask = 4'b0011;
+        default: access_mask = 4'b1111;
+    endcase
+
+    case (mem_funct)
+        3'b000: load_value = {{24{read_lanes[7]}}, read_lanes[7:0]};   // LB
+        3'b001: load_value = {{16{read_lanes[15]}}, read_lanes[15:0]}; // LH
+        3'b100: load_value = {24'b0, read_lanes[7:0]};                // LBU
+        3'b101: load_value = {16'b0, read_lanes[15:0]};              // LHU
+        default: load_value = read_lanes;                           // LW
+    endcase
+end
+
+// One instruction owns the stage registers and the single SDRAM request port
+// until retirement. Its PC and IF/ID payload stay stable through memory
+// waits and multicycle arithmetic. Register writes happen only at retirement.
+wire fetched = state == FETCH_RESPONSE && rsp_valid && !rsp_error;
+wire complete = (state == MEMORY && !memory_access) ||
+                (state == DATA_RESPONSE && rsp_valid && !rsp_error);
+wire retire = state == WRITEBACK && !reset;
+
+ProgramCounter fetch_pc (
+    .clk(sys_clk), .reset(reset), .halt(!retire),
+    .PcWrite(retire && mem_redirect), .Src1(branch_target), .PC_output(pc)
+);
+
+IFID_reg fetch_stage (
+    .clk(sys_clk), .reset(reset), .ifid_write(fetched),
+    .instruction_in(rsp_data), .instruction_addr_in(pc),
+    .instruction_out(instruction), .instruction_addr_out(instruction_pc),
+    .bubble(), .opcode()
+);
+
+DecodeTop decode_stage (
+    .clk(sys_clk), .reset(reset), .instruction_in(instruction),
+    .write_en(retire && wb_write), .writeAddr(wb_rd),
+    .writeData(wb_load ? wb_load_data : wb_result),
+    .memread_out(decode_load), .memwrite_out(decode_store),
+    .regwrite_out(decode_write), .bubble_out(decode_bubble), .branch_out(decode_branch),
+    .instruction_out(), .rs1_addr_out(), .rs2_addr_out(), .rd_addr_out(decode_rd),
+    .aluop(decode_op), .alusrc(decode_src), .Imm_out(decode_imm),
+    .rs1_data_out(decode_a), .rs2_data_out(decode_b)
+);
+
+IDEX_reg decode_to_execute (
+    .clk(sys_clk), .reset(reset),
+    .rs1_data_in(decode_a), .rs2_data_in(decode_b), .imm(decode_imm),
+    .instruction_in(instruction), .instruction_addr(instruction_pc),
+    .rs1_addr_in(instruction[19:15]), .rs2_addr_in(instruction[24:20]),
+    .rd_addr_in(decode_rd), .aluop_in(decode_op), .alusrc_in(decode_src),
+    .RegisterWrite_in(decode_write), .MemRead_in(decode_load),
+    .MemWrite_in(decode_store), .Branch_in(decode_branch), .bubble_in(decode_bubble),
+    .instruction_out(ex_instruction), .instruction_addr_out(ex_pc), .opcode_out(),
+    .rs1_data_out(ex_a), .rs2_data_out(ex_b), .imm_out(ex_imm),
+    .rs1_addr_out(), .rs2_addr_out(), .rd_addr_out(ex_rd),
+    .aluop_out(ex_op), .alusrc_out(ex_src), .RegisterWrite_out(ex_write),
+    .MemRead_out(ex_load), .MemWrite_out(ex_store), .Branch_out(ex_branch), .bubble_out()
+);
+
+ALU_top execute_stage (
+    .clk(sys_clk), .reset(reset), .start(state == EXECUTE),
+    .aluop(ex_op), .alusrc(ex_src), .pc(ex_pc), .rs1(ex_a), .rs2(ex_b), .imm(ex_imm),
+    .fwdMux1(2'b00), .fwdMux2(2'b00), .rs1_fwd_data(32'b0), .rs2_fwd_data(32'b0),
+    .ALU_output(alu_result), .store_data(store_data), .zero(), .busy(alu_busy)
+);
+
+Branch_decision_Unit branch_unit (
+    .instruction_in(ex_instruction), .instruction_addr(ex_pc),
+    .input1(ex_a), .input2(ex_b), .branch_in(ex_branch),
+    .branch_out(branch_taken), .branch_destination(branch_target)
+);
+
+EXMEM_reg execute_to_memory (
+    .clk(sys_clk), .reset(reset), .instruction_in(ex_instruction),
+    .Alu_output_in(alu_result), .Alu_input2_in(store_data), .rd_addr_in(ex_rd),
+    .RegisterWrite_in(ex_write), .MemRead_in(ex_load),
+    .MemWrite_in(ex_store), .Branch_in(branch_taken), .bubble_in(1'b0),
+    .instruction_out(mem_instruction), .Alu_output_out(mem_address),
+    .Alu_input2_out(mem_store_data), .rd_addr_out(mem_rd),
+    .RegisterWrite_out(mem_write), .MemRead_out(mem_load), .MemWrite_out(mem_store),
+    .Branch_out(mem_redirect), .bubble_out()
+);
+
+MEMWB_reg memory_to_writeback (
+    .clk(sys_clk), .reset(reset), .Alu_output_in(mem_address), .Memory_output_in(load_value),
+    .rd_addr_in(mem_rd), .RegisterWrite_in(mem_write), .MemRead_in(mem_load),
+    .bubble_in(!complete),
+    .Alu_output_out(wb_result), .Memory_output_out(wb_load_data), .rd_addr_out(wb_rd),
+    .RegisterWrite_out(wb_write), .MemRead_out(wb_load), .bubble_out()
+);
+
+// The three request sources are mutually exclusive. Each response is
+// consumed in its own state, so a stalled controller cannot repeat a store.
+wire boot_request = state == BOOT && boot_valid;
+wire fetch_request = state == FETCH_REQUEST;
+wire data_request = state == MEMORY && memory_access && !misaligned;
+assign boot_ready = state == BOOT && req_ready;
+assign fault = state == FAULT;
+
+Memory_Controller #(.FREQ_HZ(FREQ_HZ)) dram (
+    .sys_clk(sys_clk), .reset(reset),
+    .req_valid(boot_request || fetch_request || data_request),
+    .req_write(boot_request || (data_request && mem_store)),
+    .req_addr(boot_request ? boot_address : fetch_request ? pc : mem_address),
+    .req_wdata(boot_request ? boot_data : mem_store_data << lane_shift),
+    .req_wstrb(boot_request ? 4'b1111 : access_mask << byte_offset),
+    .req_ready(req_ready), .rsp_valid(rsp_valid), .rsp_error(rsp_error), .rsp_rdata(rsp_data),
+    .rsp_ready(state == BOOT_RESPONSE || state == FETCH_RESPONSE || state == DATA_RESPONSE),
+    .O_sdram_clk(O_sdram_clk), .O_sdram_cke(O_sdram_cke), .O_sdram_cs_n(O_sdram_cs_n),
+    .O_sdram_cas_n(O_sdram_cas_n), .O_sdram_ras_n(O_sdram_ras_n), .O_sdram_wen_n(O_sdram_wen_n),
+    .IO_sdram_dq(IO_sdram_dq), .O_sdram_addr(O_sdram_addr), .O_sdram_ba(O_sdram_ba),
+    .O_sdram_dqm(O_sdram_dqm)
+);
+
+always @(posedge sys_clk) begin
+    if (reset) begin
+        state <= BOOT;
+        boot_address <= 32'b0;
+    end else begin
+        case (state)
+            BOOT: if (boot_ready) begin
+                if (boot_valid)
+                    state <= BOOT_RESPONSE;
+                else if (boot_start)
+                    state <= FETCH_REQUEST;
+            end
+            BOOT_RESPONSE: if (rsp_valid) begin
+                if (rsp_error) begin
+                    state <= FAULT;
+                end else begin
+                    boot_address <= boot_address + 32'd4;
+                    state <= BOOT;
+                end
+            end
+            FETCH_REQUEST: if (req_ready)
+                state <= FETCH_RESPONSE;
+            FETCH_RESPONSE: if (rsp_valid)
+                state <= rsp_error ? FAULT : DECODE;
+            DECODE:
+                state <= decode_bubble ? FAULT : EXECUTE;
+            EXECUTE:
+                state <= EXECUTE_WAIT;
+            EXECUTE_WAIT: if (!alu_busy)
+                state <= branch_taken && (|branch_target[1:0]) ? FAULT : MEMORY;
+            MEMORY: begin
+                if (!memory_access)
+                    state <= WRITEBACK;
+                else if (misaligned)
+                    state <= FAULT;
+                else if (req_ready)
+                    state <= DATA_RESPONSE;
+            end
+            DATA_RESPONSE: if (rsp_valid)
+                state <= rsp_error ? FAULT : WRITEBACK;
+            WRITEBACK:
+                state <= FETCH_REQUEST;
+            FAULT:
+                state <= FAULT;
+            default:
+                state <= FAULT;
+        endcase
+    end
+end
+
+endmodule

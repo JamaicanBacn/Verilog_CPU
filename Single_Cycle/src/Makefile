@@ -1,31 +1,66 @@
+VERILATOR ?= verilator
+MODEL_DIR := obj_dir/models
+REGRESSION := obj_dir/regression
+VERILATOR_ROOT := $(shell $(VERILATOR) --getenv VERILATOR_ROOT)
+RTL := $(sort $(wildcard CPU/*.v CPU/*/*.v CPU/Memory/*.sv))
+RTL_HEADERS := $(wildcard Macros/*.vh)
+# The repository groups related modules in shared files and keeps some legacy ports.
+LINT_FLAGS := -Wall -Wno-DECLFILENAME -Wno-UNUSEDSIGNAL -Wno-PINCONNECTEMPTY
 
+MODELS := ProgramCounter BTB InstructionDecoder DecodeTop RegFile ImmGen \
+          Basic_ALU ALU_top ALU_control Imm_gen MultiplicationUnit DivisionUnit \
+          Branch_decision_Unit ForwardingUnit HarzardDetection_Control \
+          IFID_reg IDEX_reg EXMEM_reg MEMWB_reg Memory_Controller SDRAM CPU_top
+# Preserve the real bidirectional pads and expose the drive value and enable to C++.
+MODEL_FLAGS_CPU_top := --pins-inout-enables
+MODELS_LIBS := $(foreach m,$(MODELS),$(MODEL_DIR)/$(m)/V$(m)__ALL.a)
+MODEL_INCLUDES := $(foreach m,$(MODELS),-I$(MODEL_DIR)/$(m))
+TEST_SOURCES := $(sort $(wildcard TestBenches/*.cpp TestBenches/*/*.cpp))
+TEST_OBJECTS := $(patsubst TestBenches/%.cpp,obj_dir/tests/%.o,$(TEST_SOURCES))
+RUNTIME_OBJECTS := obj_dir/runtime/verilated.o obj_dir/runtime/verilated_threads.o
+VERILATOR_INCLUDES := -isystem "$(VERILATOR_ROOT)/include" \
+                      -isystem "$(VERILATOR_ROOT)/include/vltstd"
+SUITES := ProgramCounter BTB InstructionDecoder DecodeTop RegFile ImmGen Basic_ALU \
+          ALU_top MultiplicationUnit DivisionUnit Branch_decision_Unit ForwardingUnit \
+          HarzardDetection_Control IFID_reg IDEX_reg EXMEM_reg MEMWB_reg \
+          Memory_Controller Integration CPU_top
 
-VFLAGS =  --cc --exe --build --trace-fst
+.PHONY: all build test clean lint $(SUITES) $(addprefix lint-,$(MODELS))
+all: test
+build: $(REGRESSION)
 
-TESTMOD = $(firstword $(MAKECMDGOALS))
-INCLUDE = -I$(CURDIR)/Code/Include
-TBDIR = $(CURDIR)/TestBenches
-COMPDIR = $(CURDIR)/CompilationLists
-OBJDIR =  $(TBDIR)/$(TESTMOD)/obj_dir 
-TOPMOD = $(TESTMOD)
-CPP = $(COMPDIR)/$(TESTMOD)/cpp.f
-RTL = $(COMPDIR)/$(TESTMOD)/rtl.f
+test: $(REGRESSION)
+	$(REGRESSION)
 
-NAME = $(word 2,$(MAKECMDGOALS))
+$(SUITES): $(REGRESSION)
+	$(REGRESSION) $@
 
-tb:
-	mkdir $(COMPDIR)/$(NAME)
-	touch $(COMPDIR)/$(NAME)/cpp.f
-	touch $(COMPDIR)/$(NAME)/rtl.f
+lint: $(addprefix lint-,$(MODELS))
 
-	mkdir $(TBDIR)/$(NAME)
-	touch $(TBDIR)/$(NAME)/$(NAME).cpp
+define model_rules
+$(MODEL_DIR)/$(1)/V$(1)__ALL.a: $(RTL) $(RTL_HEADERS) Makefile
+	@mkdir -p $(MODEL_DIR)/$(1)
+	$(VERILATOR) $(LINT_FLAGS) $(MODEL_FLAGS_$(1)) --cc --top-module $(1) --Mdir $(MODEL_DIR)/$(1) $(RTL)
+	+$(MAKE) -s -C $(MODEL_DIR)/$(1) -f V$(1).mk V$(1)__ALL.a
 
-build:
-	verilator $(VFLAGS) --Mdir $(OBJDIR) --top-module $(TOPMOD) -f $(RTL) -f $(CPP) -CFLAGS $(INCLUDE)
+lint-$(1):
+	$(VERILATOR) --lint-only $(LINT_FLAGS) --top-module $(1) $(RTL)
+endef
+$(foreach m,$(MODELS),$(eval $(call model_rules,$(m))))
+
+obj_dir/tests/%.o: TestBenches/%.cpp Makefile | $(MODELS_LIBS)
+	@mkdir -p $(@D)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -std=c++17 -pthread -MMD -MP -ITestBenches \
+	    $(MODEL_INCLUDES) $(VERILATOR_INCLUDES) -c $< -o $@
+
+obj_dir/runtime/%.o: $(VERILATOR_ROOT)/include/%.cpp Makefile
+	@mkdir -p $(@D)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -std=c++17 -pthread $(VERILATOR_INCLUDES) -c $< -o $@
+
+$(REGRESSION): $(TEST_OBJECTS) $(MODELS_LIBS) $(RUNTIME_OBJECTS)
+	$(CXX) $(LDFLAGS) -pthread $^ $(LDLIBS) -o $@
+
+-include $(TEST_OBJECTS:.o=.d)
+
 clean:
-	rm -rf ./TestBenches/*/*.vcd
-
-ProgramCounter: build
-InstructionDecoder: build
-DecodeTop : build
+	$(RM) -r obj_dir

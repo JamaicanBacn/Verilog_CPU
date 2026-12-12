@@ -1,293 +1,136 @@
 `include "./Macros/OpCodes.vh"
 
-
-function [4:0] decode_rtype;
-    input [6:0] funct7;
-    input [2:0] funct3;
-
-begin
-        case(funct3)
-            3'h00 : begin
-                case(funct7) 
-                //ADD
-                    7'h00 : decode_rtype = `ADD_OP;
-                //MUL
-                    7'h01 :decode_rtype = `MUL_OP;
-                //SUB
-                    7'h20 : decode_rtype = `SUB_OP;
-   
-                    default : decode_rtype = `INVALID_OP;
-
-                endcase
-            end
-            3'h01 : begin
-                case( funct7 )
-                    //SLL
-                    7'h00 : decode_rtype = `SLL_OP; 
-                    //MULH
-                    7'h01 : decode_rtype = `MULH_OP;
-
-                    default : decode_rtype = `INVALID_OP;
-
-                endcase
-            end
-            3'h02 : begin
-                case( funct7 )
-                    //SLT
-                    7'h00 :  decode_rtype = `SLT_OP;
-                    //MULHSU
-                    7'h01 :  decode_rtype = `MULHSU_OP;
-
-                    default : decode_rtype = `INVALID_OP;
-
-                endcase
-            end
-            3'h03 : begin
-                case( funct7 )
-                    //SLTU
-                    7'h00 :  decode_rtype = `SLTU_OP;
-                    //MULHU
-                    7'h01:  decode_rtype = `MULHU_OP;
-
-                    default : decode_rtype = `INVALID_OP;
-                endcase
-            end
-            3'h04 : begin
-                case( funct7 )
-                    // XOR
-                    7'h00 : decode_rtype = `XOR_OP;
-                    //DIV
-                    7'h01 : decode_rtype = `DIV_OP;
-
-                    default : decode_rtype = `INVALID_OP;
-                endcase
-            end
-            3'h05 : begin
-                case( funct7 )
-                    //SRL
-                    7'h00 : decode_rtype = `SRL_OP;
-                    //DIVU
-                    7'h01 : decode_rtype = `DIVU_OP;
-                    //SRA
-                    7'h20 : decode_rtype = `SRA_OP;
-
-                    default : decode_rtype = `INVALID_OP;
-                endcase
-            end
-            3'h06 : begin
-                case( funct7 )
-                    //OR
-                    7'h00 : decode_rtype = `OR_OP;
-                    //REM
-                    7'h01 : decode_rtype = `REM_OP;
-
-                    default : decode_rtype = `INVALID_OP;
-
-                endcase
-            end
-            3'h07 : begin
-                case( funct7 )
-                    //AND
-                    7'h00 : decode_rtype = `AND_OP;
-                    //REMU
-                    7'h01 : decode_rtype = `REMU_OP;
-
-                    default : decode_rtype = `INVALID_OP;
-                endcase
-            end
-            default : decode_rtype = `INVALID_OP; 
-        endcase
-end
-endfunction
-
-function [4:0] decode_Itype;
-    input [11:5] imm;
-    input [2:0 ] funct3;
-
-begin
-    case (funct3)
-        //ADDI
-        3'h00 : decode_Itype = `ADD_OP;
-
-        3'h01: begin
-            case( imm[11:5] )
-                //SLLI
-                7'h00 : decode_Itype = `SLL_OP;
-
-                default : decode_Itype = `INVALID_OP;
-            endcase
-
-        end
-
-        //SLTI
-        3'h02 : decode_Itype = `SLT_OP;
-        //SLTIU
-        3'h03 : decode_Itype = `SLTU_OP;
-        //XORI
-        3'h04: decode_Itype = `XOR_OP;
-
-        3'h05 : begin
-            case( imm[11:5] )
-                //SRLI
-                7'h00: decode_Itype = `SRL_OP;
-                //SRAI
-                7'h20: decode_Itype = `SRA_OP;
-
-                default : decode_Itype = `INVALID_OP;
-
-            endcase
-        end
-        // ORI
-        3'h06: decode_Itype = `OR_OP;
-        // ANDI
-        3'h07: decode_Itype = `AND_OP;
-
-        default : decode_Itype = `INVALID_OP;
-            
-      
-    endcase
-end
-endfunction
-
-
-module InstructionDecoder
-(
-    input wire[31:0] instruction_in,
-
-    output wire[4:0] rs1,
-    output wire[4:0] rs2,
-    output wire[4:0] rd,
-
-    output reg memread,
-    output reg memwrite,
-    output reg regwrite,
-    output reg branch,
-    output reg bubble,
-    output reg[1:0] alusrc,
-    output reg[4:0] aluop
-
+module InstructionDecoder (
+    input wire [31:0] instruction_in,
+    output wire [4:0] rs1, rs2, rd,
+    output reg memread, memwrite, regwrite, branch, bubble,
+    output reg [1:0] alusrc,
+    output reg [4:0] aluop
 );
 
-
-//check each opcode and assing values
-
-wire[6:0] opcode = instruction_in[6:0];
-wire[6:0] funct7 = instruction_in[31:25];
-wire[2:0] funct3 = instruction_in[14:12];
-
-wire[11:5] imm = instruction_in[31:25];
+wire [6:0] opcode = instruction_in[6:0];
+wire [6:0] funct7 = instruction_in[31:25];
+wire [2:0] funct3 = instruction_in[14:12];
 
 assign rs1 = instruction_in[19:15];
 assign rs2 = instruction_in[24:20];
-assign rd  = instruction_in[11:7];
+assign rd = instruction_in[11:7];
 
-always @(*) begin
-case( opcode )
+function [4:0] integer_op;
+    input [2:0] funct;
+    begin
+        case (funct)
+            3'd0: integer_op = `ADD_OP;
+            3'd1: integer_op = `SLL_OP;
+            3'd2: integer_op = `SLT_OP;
+            3'd3: integer_op = `SLTU_OP;
+            3'd4: integer_op = `XOR_OP;
+            3'd5: integer_op = `SRL_OP;
+            3'd6: integer_op = `OR_OP;
+            3'd7: integer_op = `AND_OP;
+            default: integer_op = `INVALID_OP;
+        endcase
+    end
+endfunction
 
-        `R_opcode : begin
+function [4:0] multiply_divide_op;
+    input [2:0] funct;
+    begin
+        case (funct)
+            3'd0: multiply_divide_op = `MUL_OP;
+            3'd1: multiply_divide_op = `MULH_OP;
+            3'd2: multiply_divide_op = `MULHSU_OP;
+            3'd3: multiply_divide_op = `MULHU_OP;
+            3'd4: multiply_divide_op = `DIV_OP;
+            3'd5: multiply_divide_op = `DIVU_OP;
+            3'd6: multiply_divide_op = `REM_OP;
+            3'd7: multiply_divide_op = `REMU_OP;
+            default: multiply_divide_op = `INVALID_OP;
+        endcase
+    end
+endfunction
 
-            memread  = `LOW;
-            memwrite = `LOW;
-            regwrite = `HIGH;
-            branch = `LOW;
-            bubble = `LOW;
-            alusrc = 2'b00; // for using rs2
-            aluop = decode_rtype( funct7 , funct3 );
+always @* begin
+    memread = 1'b0;
+    memwrite = 1'b0;
+    regwrite = 1'b0;
+    branch = 1'b0;
+    bubble = 1'b1;
+    alusrc = `ALUSRC_RS2;
+    aluop = `INVALID_OP;
+
+    case (opcode)
+        `R_opcode: begin
+            case (funct7)
+                7'h00: aluop = integer_op(funct3);
+                7'h01: aluop = multiply_divide_op(funct3);
+                7'h20: begin
+                    if (funct3 == 3'd0) aluop = `SUB_OP;
+                    if (funct3 == 3'd5) aluop = `SRA_OP;
+                end
+                default: ;
+            endcase
+            regwrite = aluop != `INVALID_OP;
+            bubble = !regwrite;
         end
-        `I_opcode : begin
-            memread = `LOW;
-            memwrite = `LOW;
-            regwrite = `HIGH;
-            branch = `LOW;
-            bubble = `LOW;
-            alusrc = 2'b01;
-            aluop = decode_Itype( imm , funct3);    
+        `I_opcode: begin
+            case (funct3)
+                3'd1: if (funct7 == 7'h00) aluop = `SLL_OP;
+                3'd5: begin
+                    if (funct7 == 7'h00) aluop = `SRL_OP;
+                    if (funct7 == 7'h20) aluop = `SRA_OP;
+                end
+                default: aluop = integer_op(funct3);
+            endcase
+            regwrite = aluop != `INVALID_OP;
+            bubble = !regwrite;
+            if (regwrite) alusrc = `ALUSRC_IMM;
         end
-        `L_opcode : begin
-            memread = `HIGH;
-            memwrite = `LOW;
-            regwrite = `HIGH;
-            branch = `LOW;
-            bubble = `LOW;
-            alusrc = 2'b01;
+        `L_opcode: begin
+            if (funct3 <= 3'd2 || funct3 == 3'd4 || funct3 == 3'd5) begin
+                memread = 1'b1;
+                regwrite = 1'b1;
+                bubble = 1'b0;
+                alusrc = `ALUSRC_IMM;
+                aluop = `ADD_OP;
+            end
+        end
+        `S_opcode: begin
+            if (funct3 <= 3'd2) begin
+                memwrite = 1'b1;
+                bubble = 1'b0;
+                alusrc = `ALUSRC_IMM;
+                aluop = `ADD_OP;
+            end
+        end
+        `B_opcode: begin
+            branch = funct3 == 3'd0 || funct3 == 3'd1 || funct3 >= 3'd4;
+            bubble = !branch;
+        end
+        `JAL_opcode, `JALR_opcode: begin
+            if (opcode == `JAL_opcode || funct3 == 3'd0) begin
+                regwrite = 1'b1;
+                branch = 1'b1;
+                bubble = 1'b0;
+                alusrc = `ALUSRC_LINK;
+                aluop = `ADD_OP;
+            end
+        end
+        `LUI_opcode: begin
+            regwrite = 1'b1;
+            bubble = 1'b0;
+            alusrc = `ALUSRC_IMM;
+            aluop = `PASS_B_OP;
+        end
+        `AUIPC_opcode: begin
+            regwrite = 1'b1;
+            bubble = 1'b0;
+            alusrc = `ALUSRC_PC_IMM;
             aluop = `ADD_OP;
         end
-        `S_opcode : begin
-            memread = `LOW;
-            memwrite = `HIGH;
-            regwrite = `LOW;
-            branch = `LOW;
-            bubble = `LOW;
-            alusrc = 2'b01;
-            aluop = `ADD_OP;
-        end
-        `B_opcode : begin
-            memread = `LOW;
-            memwrite = `LOW;
-            regwrite = `LOW;
-            branch = `LOW;
-            bubble = `LOW;
-            alusrc = 2'b00;
-            aluop = `NoOP;
-        end
-        `JAL_opcode : begin
-            memread = `LOW;
-            memwrite = `LOW;
-            regwrite = `HIGH;
-            branch = `HIGH;
-            bubble = `LOW;
-            alusrc = 2'b01;
-            aluop = `NoOP;
-        end
-        `JALR_opcode : begin
-            memread = `LOW;
-            memwrite = `HIGH;
-            regwrite = `LOW;
-            branch = `HIGH;
-            bubble = `LOW;
-            alusrc = 2'b01;
-            aluop = `NoOP;
-        end
-        `LUI_opcode : begin
-            memread = `LOW;
-            memwrite = `LOW;
-            regwrite = `HIGH;
-            branch = `LOW;
-            bubble = `LOW;
-            alusrc = 2'b01;
-            aluop = `NoOP;
-        end
-        `AUIPC_opcode : begin
-            memread = `LOW;
-            memwrite = `LOW;
-            regwrite = `HIGH;
-            branch = `HIGH;
-            bubble = `LOW;
-            alusrc = 2'b01;
-            aluop = `ADD_OP;
-        end
-        `ECALL_opcode : begin
-            memread = `LOW;
-            memwrite = `LOW;
-            regwrite = `LOW;
-            branch = `LOW;
-            bubble = `LOW;
-            alusrc = 2'b01;
-            aluop = `NoOP;
-
-        end
-        default : begin
-            memread = `LOW;
-            memwrite = `LOW;
-            regwrite = `LOW;
-            branch = `LOW;
-            bubble = `LOW;
-            alusrc = 2'b00;
-            aluop = `NoOP;
-        end
+        // Unsupported encodings have no side effects until trap handling exists.
+        default: ;
     endcase
 end
-
-
 
 endmodule

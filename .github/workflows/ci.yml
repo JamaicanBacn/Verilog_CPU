@@ -1,0 +1,28 @@
+name: CPU CI
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  verilator:
+    name: Verilator lint and tests
+    runs-on: ubuntu-24.04
+    container: debian:13
+    timeout-minutes: 15
+
+    steps:
+      - name: Install the test toolchain
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git g++ make verilator
+          verilator --version
+
+      - name: Check out the repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Lint and test, including SDRAM boot
+        run: make -C Single_Cycle/src -j4 lint test

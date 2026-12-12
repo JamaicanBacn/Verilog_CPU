@@ -1,7 +1,6 @@
-gitignore
-
 *.vcd
 *.vcd.gz
 *.fst
+*.vvp
 obj_dir/
 Waveforms/
