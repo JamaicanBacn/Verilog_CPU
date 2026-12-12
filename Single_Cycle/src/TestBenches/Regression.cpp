@@ -21,6 +21,7 @@ void test_memwb(Checks&, VerilatedContext&);
 void test_memory_pins(Checks&, VerilatedContext&);
 void test_integration(Checks&, VerilatedContext&);
 void test_cpu_top(Checks&, VerilatedContext&);
+void test_cpu_rom_top(Checks&, VerilatedContext&);
 
 int main(int argc, char** argv) {
     const struct Suite {
@@ -47,6 +48,7 @@ int main(int argc, char** argv) {
         {"Memory_Controller", test_memory_pins},
         {"Integration", test_integration},
         {"CPU_top", test_cpu_top},
+        {"CPU_rom_top", test_cpu_rom_top},
     };
 
     if (argc > 2) {

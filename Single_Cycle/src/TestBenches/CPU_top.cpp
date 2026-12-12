@@ -1,3 +1,4 @@
+#include "VCPU_rom_top.h"
 #include "VCPU_top.h"
 #include "Encodings.h"
 #include "TestSupport.h"
@@ -15,21 +16,27 @@ constexpr uint32_t signature = 0x5a5;
 
 // The test owns the simulated SDRAM chips only. Instructions, data and byte
 // masks cross the same bidirectional pins that the FPGA would drive.
+template <typename Cpu>
 class CpuBoard {
 public:
     CpuBoard(Checks& checks, VerilatedContext& context)
         : dut(&context), checks_(checks) {}
 
-    bool boot(const std::vector<uint32_t>& image) {
+    void reset_cpu() {
         dut.reset = 1;
-        dut.boot_valid = dut.boot_start = 0;
-        dut.boot_data = dut.IO_sdram_dq = 0;
+        dut.IO_sdram_dq = 0;
         read_cycle_ = 0;
         dut.sys_clk = 0;
         dut.eval();
         step();
         dut.reset = 0;
         transfers.clear();
+    }
+
+    bool boot(const std::vector<uint32_t>& image) {
+        dut.boot_valid = dut.boot_start = 0;
+        dut.boot_data = 0;
+        reset_cpu();
         for (uint32_t word : image) {
             if (!wait_for_boot_ready()) return false;
             dut.boot_data = word;
@@ -122,7 +129,7 @@ public:
     }
 
     struct Transfer { uint32_t address, value; unsigned dqm; bool write; };
-    VCPU_top dut;
+    Cpu dut;
     std::vector<Transfer> transfers;
 
 private:
@@ -206,7 +213,7 @@ std::vector<uint32_t> boot_program() {
 }
 
 void test_cpu_top(Checks& t, VerilatedContext& context) {
-    CpuBoard board(t, context);
+    CpuBoard<VCPU_top> board(t, context);
     if (!board.boot(boot_program())) return;
     for (unsigned wait = 0; wait < 8000 && !board.dut.fault &&
          board.read_word(signature_addr) != signature; ++wait)
@@ -252,5 +259,40 @@ void test_cpu_top(Checks& t, VerilatedContext& context) {
             t.equal("fault only allowed instruction fetches", board.transfers[i].write, false, i);
             t.equal("fault test fetched from reset PC", board.transfers[i].address, i * 4, i);
         }
+    }
+}
+
+void test_cpu_rom_top(Checks& t, VerilatedContext& context) {
+    constexpr uint32_t readback_address = 0x100;
+    constexpr uint32_t success_address = 0x104;
+    constexpr uint32_t expected = 42;
+    constexpr unsigned boot_timeout = 8000;
+
+    CpuBoard<VCPU_rom_top> board(t, context);
+    for (unsigned attempt = 0; attempt < 2; ++attempt) {
+        board.reset_cpu();
+        bool read_back = false;
+        bool wrote_signature = false;
+        for (unsigned cycle = 0; cycle < boot_timeout && !board.dut.fault && !wrote_signature;
+             ++cycle) {
+            const auto transfer_count = board.transfers.size();
+            board.step();
+            if (board.transfers.size() == transfer_count) continue;
+
+            // Require fresh bus activity. The model retains SDRAM contents across reset.
+            const auto& transfer = board.transfers.back();
+            if (!transfer.write && transfer.address == readback_address) {
+                t.equal("ROM program read back 42", transfer.value, expected, attempt);
+                read_back = true;
+            }
+            if (transfer.write && transfer.address == success_address) {
+                t.equal("readback precedes signature", read_back, true, attempt);
+                t.equal("ROM program wrote 42 to 0x104", transfer.value, expected, attempt);
+                wrote_signature = true;
+            }
+        }
+        t.equal("ROM boot ran without fault", board.dut.fault, false, attempt);
+        t.equal("signature write observed before timeout", wrote_signature, true, attempt);
+        t.equal("signature in SDRAM at 0x104", board.read_word(success_address), expected, attempt);
     }
 }
