@@ -25,7 +25,8 @@ module CPU_top #(
 localparam [3:0] BOOT = 0, BOOT_RESPONSE = 1,
                  FETCH_REQUEST = 2, FETCH_RESPONSE = 3, DECODE = 4,
                  EXECUTE = 5, EXECUTE_WAIT = 6, MEMORY = 7,
-                 DATA_RESPONSE = 8, WRITEBACK = 9, FAULT = 10;
+                 DATA_RESPONSE = 8, WRITEBACK = 9, FAULT = 10,
+                 SYSTEM_EXECUTE = 11;
 
 reg [3:0] state;
 reg [31:0] boot_address;
@@ -56,6 +57,8 @@ wire memory_access = mem_load || mem_store;
 wire misaligned;
 wire [31:0] store_word, load_value;
 wire [3:0] store_strobes;
+wire system_valid, system_writeback, system_redirect;
+wire [31:0] system_pc, csr_rdata;
 
 // One instruction owns the stage registers and the single SDRAM request port
 // until retirement. Its PC and IF/ID payload stay stable through memory
@@ -64,10 +67,13 @@ wire fetched = state == FETCH_RESPONSE && rsp_valid && !rsp_error;
 wire complete = (state == MEMORY && !memory_access) ||
                 (state == DATA_RESPONSE && rsp_valid && !rsp_error);
 wire retire = state == WRITEBACK && !reset;
+// System instructions commit here while the fetched instruction is still latched.
+wire execute_system = state == SYSTEM_EXECUTE && !reset;
 
 ProgramCounter fetch_pc (
-    .clk(sys_clk), .reset(reset), .halt(!retire),
-    .PcWrite(retire && mem_redirect), .Src1(branch_target), .PC_output(pc)
+    .clk(sys_clk), .reset(reset), .halt(!(retire || execute_system)),
+    .PcWrite(system_redirect || (retire && mem_redirect)),
+    .Src1(system_redirect ? system_pc : branch_target), .PC_output(pc)
 );
 
 IFID_reg fetch_stage (
@@ -79,13 +85,21 @@ IFID_reg fetch_stage (
 
 DecodeTop decode_stage (
     .clk(sys_clk), .reset(reset), .instruction_in(instruction),
-    .write_en(retire && wb_write), .writeAddr(wb_rd),
-    .writeData(wb_load ? wb_load_data : wb_result),
+    .write_en(system_writeback || (retire && wb_write)),
+    .writeAddr(system_writeback ? decode_rd : wb_rd),
+    .writeData(system_writeback ? csr_rdata : wb_load ? wb_load_data : wb_result),
     .memread_out(decode_load), .memwrite_out(decode_store),
     .regwrite_out(decode_write), .bubble_out(decode_bubble), .branch_out(decode_branch),
     .instruction_out(), .rs1_addr_out(), .rs2_addr_out(), .rd_addr_out(decode_rd),
     .aluop(decode_op), .alusrc(decode_src), .Imm_out(decode_imm),
     .rs1_data_out(decode_a), .rs2_data_out(decode_b)
+);
+
+MachineTrap machine (
+    .clk(sys_clk), .reset(reset), .execute(execute_system),
+    .instruction(instruction), .instruction_pc(instruction_pc), .rs1_value(decode_a),
+    .valid(system_valid), .writeback(system_writeback), .redirect(system_redirect),
+    .redirect_pc(system_pc), .csr_rdata(csr_rdata)
 );
 
 IDEX_reg decode_to_execute (
@@ -189,7 +203,12 @@ always @(posedge sys_clk) begin
             FETCH_RESPONSE: if (rsp_valid)
                 state <= rsp_error ? FAULT : DECODE;
             DECODE:
-                state <= decode_bubble ? FAULT : EXECUTE;
+                if (system_valid)
+                    state <= SYSTEM_EXECUTE;
+                else
+                    state <= decode_bubble ? FAULT : EXECUTE;
+            SYSTEM_EXECUTE:
+                state <= FETCH_REQUEST;
             EXECUTE:
                 state <= EXECUTE_WAIT;
             EXECUTE_WAIT: if (!alu_busy)
