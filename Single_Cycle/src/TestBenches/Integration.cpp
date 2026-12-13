@@ -22,8 +22,12 @@ void test_integration(Checks& t, VerilatedContext& context) {
     tick(execute);
     pc.reset = decode.reset = execute.reset = 0;
 
+    // Each row describes one executed instruction and its expected effects.
     const struct Step {
-        uint32_t pc, instruction, next, value;
+        uint32_t pc;
+        uint32_t instruction;
+        uint32_t next;
+        uint32_t value;
         bool writeback;
     } program[] = {
         {0,  rv::i(rv::op_imm, 0, -7, 1, 0), 4, 0xfffffff9u, true},
@@ -42,17 +46,21 @@ void test_integration(Checks& t, VerilatedContext& context) {
         {68, rv::j(-20, 0), 48, 72, true},
     };
 
-    // Exercise the existing blocks through instruction words and their public ports.
+    // The testbench wires the standalone blocks through their public ports.
+    // The CPU_top suite separately exercises the synthesizable wiring.
     SdramModel memory(t, context);
     memory.step();
     memory.dut.reset = 0;
     if (!memory.ready()) return;
+
     for (auto step : program) {
         t.equal("fetch PC", pc.PC_output, step.pc, step.pc);
         decode.instruction_in = step.instruction;
         decode.eval();
         t.equal("valid instruction", decode.bubble_out, 0, step.pc);
         t.equal("register-write control", decode.regwrite_out, step.writeback, step.pc);
+
+        // Allow time for the iterative multiply as well as one-cycle ALU operations.
         execute.aluop = decode.aluop;
         execute.alusrc = decode.alusrc;
         execute.pc = pc.PC_output;
@@ -85,11 +93,14 @@ void test_integration(Checks& t, VerilatedContext& context) {
             tick(decode);
             decode.write_en = 0;
         }
+
         pc.PcWrite = branch.branch_out;
         pc.Src1 = branch.branch_destination;
         tick(pc);
         t.equal("next PC", pc.PC_output, step.next, step.pc);
     }
+
+    // Read the registers through decode after the last jump and load.
     decode.instruction_in = rv::r(0, 0, 0, 0, 10);
     decode.eval();
     t.equal("JAL x0 discards its link", decode.rs1_data_out, 0);

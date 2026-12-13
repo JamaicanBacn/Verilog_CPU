@@ -7,6 +7,7 @@
 #include <vector>
 
 namespace {
+// Place the packed data word at the end of a row and its copy at the start of the next.
 constexpr uint32_t data_bank = 0x200000;
 constexpr uint32_t packed_addr = data_bank + 0x3fc;
 constexpr uint32_t copy_addr = data_bank + 0x400;
@@ -47,20 +48,25 @@ public:
         dut.boot_valid = dut.boot_start = 0;
         dut.boot_data = 0;
         reset_cpu();
+
         for (unsigned index = 0; index < image.size(); ++index) {
             if (!wait_for_boot_ready()) return false;
             dut.boot_data = image[index];
             dut.boot_valid = 1;
+
             // A start requested with the final word must wait for that write.
             dut.boot_start = index + 1 == image.size();
             step();
             checks_.equal("boot pauses while the write is in flight", dut.boot_ready, false, index);
         }
+
+        // Check the complete upload before handing the memory port to the CPU.
         dut.boot_valid = 0;
         if (!wait_for_boot_ready()) return false;
         checks_.equal("one SDRAM write per boot word", transfers.size(), image.size());
         for (unsigned index = 0; index < image.size(); ++index)
             checks_.equal("boot image written through pins", read_word(index * 4), image[index], index);
+
         transfers.clear();
         dut.boot_start = 1;
         step();
@@ -76,10 +82,12 @@ public:
         dut.eval();
         ++cycle_;
 
+        // On the read-data cycle the model drives DQ. The FPGA drives it on writes.
         const bool reading = read_cycle_ == cycle_;
         const bool cpu_driving = dut.IO_sdram_dq__en != 0;
         checks_.equal("SDRAM bus drivers never overlap", reading && cpu_driving, 0, cycle_);
         dut.IO_sdram_dq = reading ? read_data_ : 0;
+
         if (dut.O_sdram_cke && !dut.O_sdram_cs_n) {
             const unsigned bank = dut.O_sdram_ba;
             const unsigned command = dut.O_sdram_ras_n << 2 |
@@ -91,6 +99,7 @@ public:
                 active_[bank] = true;
                 row_[bank] = dut.O_sdram_addr;
                 break;
+
             case 4: // WRITE
             case 5: { // READ
                 checks_.equal("transfer targets an open bank", active_[bank], true, cycle_);
@@ -113,12 +122,14 @@ public:
                 }
                 break;
             }
+
             case 2: // PRECHARGE
                 if (dut.O_sdram_addr & 0x400)
                     active_.fill(false);
                 else
                     active_[bank] = false;
                 break;
+
             case 1: // AUTO REFRESH
                 for (bool open : active_)
                     checks_.equal("refresh runs with closed banks", open, false, cycle_);
@@ -136,6 +147,7 @@ public:
     }
 
     bool wait_for_write(uint32_t address, uint32_t value) {
+        // Detect a fresh bus write even when RAM retained the same value across reset.
         for (unsigned wait = 0; wait < 2000 && !dut.fault; ++wait) {
             const auto transfer_count = transfers.size();
             step();
@@ -147,7 +159,13 @@ public:
         return false;
     }
 
-    struct Transfer { uint32_t address, value; unsigned dqm; bool write; };
+    struct Transfer {
+        uint32_t address;
+        uint32_t value;
+        unsigned dqm;
+        bool write;
+    };
+
     Cpu dut;
     std::vector<Transfer> transfers;
 
@@ -170,7 +188,12 @@ private:
 
 std::vector<uint32_t> boot_program() {
     std::vector<uint32_t> code;
-    struct Compare { unsigned index, actual, expected; };
+    struct Compare {
+        unsigned index;
+        unsigned actual;
+        unsigned expected;
+    };
+
     std::vector<Compare> comparisons;
     auto emit = [&](uint32_t word) { code.push_back(word); };
     auto addi = [&](unsigned rd, unsigned rs, int imm) { emit(rv::i(rv::op_imm, 0, imm, rd, rs)); };
@@ -179,6 +202,7 @@ std::vector<uint32_t> boot_program() {
         emit(0); // BNE to the failure instruction, patched after layout.
     };
 
+    // Pack a word with overlapping stores, then check sign and zero extension.
     emit(rv::u(rv::lui, data_bank, 1));
     emit(rv::u(rv::lui, 0x12345000, 2));
     addi(2, 2, 0x678);
@@ -187,6 +211,7 @@ std::vector<uint32_t> boot_program() {
     emit(rv::s(0, 0x3fd, 1, 3));        // SB
     addi(4, 0, -2);
     emit(rv::s(1, 0x3fe, 1, 4));        // SH
+
     emit(rv::i(rv::load, 0, 0x3fd, 5, 1)); // LB
     compare(5, 3);
     emit(rv::i(rv::load, 4, 0x3fd, 6, 1)); // LBU
@@ -210,6 +235,7 @@ std::vector<uint32_t> boot_program() {
     emit(rv::r(1, 5, 12, 11, 6));       // DIVU uses the preceding product.
     compare(12, 6);
 
+    // Backpatch the call after laying out the main program and its subroutine.
     const auto call = code.size();
     emit(0);
     addi(31, 0, 0x55);
@@ -223,13 +249,14 @@ std::vector<uint32_t> boot_program() {
     addi(14, 0, 0x55);
     emit(rv::i(rv::jalr, 0, 0, 0, 13));
     const auto failed = code.size();
-    emit(0);                           // An illegal instruction raises fault.
+    emit(0);                           // Branch here to trap before publishing success.
+
     for (auto entry : comparisons)
         code[entry.index] = rv::b(1, static_cast<int>(failed - entry.index) * 4,
                                   entry.actual, entry.expected);
     return code;
 }
-}
+} // namespace
 
 void test_cpu_top(Checks& t, VerilatedContext& context) {
     CpuBoard<VCPU_top> board(t, context);
@@ -244,6 +271,7 @@ void test_cpu_top(Checks& t, VerilatedContext& context) {
     t.equal("load and store crossed an SDRAM row", board.read_word(copy_addr), 0xfffe8078u);
     t.equal("arithmetic reached SDRAM writeback", board.read_word(product_addr), 16384);
 
+    // Verify the bus commands as well as the final contents of the packed word.
     std::vector<unsigned> packed_masks;
     unsigned packed_reads = 0;
     for (auto transfer : board.transfers) {
@@ -291,6 +319,7 @@ void test_cpu_rom_top(Checks& t, VerilatedContext& context) {
     constexpr uint32_t expected = 42;
     constexpr unsigned boot_timeout = 8000;
 
+    // The second boot should upload and execute the same ROM after reset.
     CpuBoard<VCPU_rom_top> board(t, context);
     for (unsigned attempt = 0; attempt < 2; ++attempt) {
         board.reset_cpu();
@@ -396,12 +425,14 @@ void test_synchronous_exceptions(Checks& t, VerilatedContext& context) {
 
 void test_machine_csrs(Checks& t, CpuBoard<VCPU_top>& board) {
     constexpr uint32_t results = 0x240;
+
     const std::vector<uint32_t> image = {
         csr(csrrwi, 0, misa, 0), // RV32IM is the only legal misa setting.
         csr(csrrs, 3, misa, 0),
         csr(csrrs, 4, mhartid, 0),
         csr(csrrwi, 0, mscratch, 19),
         csr(csrrs, 5, mscratch, 0),
+
         csr(csrrwi, 0, mcountinhibit, 5), // Freeze both counters while setting their halves.
         rv::i(rv::op_imm, 0, -1, 1, 0),
         csr(csrrw, 0, minstret, 1),
@@ -410,11 +441,13 @@ void test_machine_csrs(Checks& t, CpuBoard<VCPU_top>& board) {
         csr(csrrwi, 0, mcycleh, 2),
         csr(csrrs, 6, mcycle, 0),
         csr(csrrs, 7, mcycleh, 0),
+
         csr(csrrci, 0, mcountinhibit, 4), // Release only the instruction counter.
         rv::i(rv::op_imm, 0, 0, 0, 0), // Low half wraps, carrying into the high half.
         0x10500073, // WFI retires without sleeping on this core.
         csr(csrrs, 8, minstret, 0),
         csr(csrrs, 9, minstreth, 0),
+
         rv::s(2, results, 0, 3),
         rv::s(2, results + 4, 0, 4),
         rv::s(2, results + 8, 0, 5),
@@ -424,6 +457,7 @@ void test_machine_csrs(Checks& t, CpuBoard<VCPU_top>& board) {
         rv::s(2, results + 24, 0, 9),
         rv::j(0, 0),
     };
+
     if (!board.boot(image)) return;
     t.equal("CSR test reached its final store", board.wait_for_write(results + 24, 2), true);
     t.equal("misa advertises RV32IM", board.read_word(results), 0x40001100u);
@@ -440,8 +474,13 @@ void test_machine_trap(Checks& t, VerilatedContext& context) {
     constexpr uint32_t handler_pc = 0x100;
     constexpr uint32_t results_base = 0x400, trap_signature_addr = 0x480;
     constexpr uint32_t trap_signature = 42;
+
     std::vector<uint32_t> image;
-    struct Result { const char* name; uint32_t value; };
+    struct Result {
+        const char* name;
+        uint32_t value;
+    };
+
     std::vector<Result> results;
     const auto emit = [&](uint32_t instruction) { image.push_back(instruction); };
     const auto save = [&](unsigned reg, const char* name, uint32_t value) {
@@ -449,6 +488,7 @@ void test_machine_trap(Checks& t, VerilatedContext& context) {
         results.push_back({name, value});
     };
 
+    // Seed trap state and enable MIE so the handler can observe the entry transition.
     emit(rv::i(rv::op_imm, 0, handler_pc | 3, 1, 0));
     emit(csr(csrrw, 2, mtvec, 1));
     emit(csr(csrrs, 3, mtvec, 0));

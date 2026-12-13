@@ -6,6 +6,7 @@
 #include <array>
 #include <unordered_map>
 
+// Model the chip's commands, data bus and timing at the SDRAM controller pins.
 class SdramModel {
 public:
     SdramModel(Checks& tests, VerilatedContext& context) : dut(&context), tests_(tests) {
@@ -22,12 +23,15 @@ public:
         dut.clk = 0;
         dut.eval();
         ++cycle;
+
         if (dut.reset) {
             init_step_ = 0;
             begin_ = cycle;
             last_refresh_ = 0;
             read_due_ = 0;
         }
+
+        // Supply read data only on the CAS-latency edge.
         const bool driving = read_due_ && cycle == read_due_;
         dut.dq_in = driving ? read_word_ : 0xdeadbeefu;
         dut.eval();
@@ -40,6 +44,8 @@ public:
         const unsigned cmd = dut.sdram_ras_n * 4 + dut.sdram_cas_n * 2 + dut.sdram_we_n;
         tests_.equal("FPGA drives only WRITE", dut.dq_oe, cmd == 4, cycle);
         tests_.equal("no simultaneous bus drive", dut.dq_oe && driving, false, cycle);
+
+        // Initialization must precharge all banks, refresh twice, then set the mode.
         if (init_step_ < 4) {
             tests_.equal("DQM high during initialization", dut.sdram_dqm, 15, cycle);
             if (cmd != 7) {
@@ -67,7 +73,7 @@ public:
 
         const unsigned bank = dut.sdram_ba;
         switch (cmd) {
-        case 3:
+        case 3: // ACTIVATE
             tests_.equal("idle bank before ACT", open_[bank], false, cycle);
             tests_.equal("precharge/ACT timing", cycle - last_precharge_ >= 1, true, cycle);
             tests_.equal("mode register recovery", cycle - mode_cycle_ >= 2, true, cycle);
@@ -78,8 +84,9 @@ public:
             activated_ = cycle;
             ++activates;
             break;
-        case 4:
-        case 5: {
+
+        case 4: // WRITE
+        case 5: { // READ
             tests_.equal("column command needs open bank", open_[bank], true, cycle);
             tests_.equal("activate/column timing", cycle - activated_ >= 1, true, cycle);
             tests_.equal("column on pins A[7:0]", dut.sdram_addr <= 255, true, cycle);
@@ -97,7 +104,8 @@ public:
             }
             break;
         }
-        case 2:
+
+        case 2: // PRECHARGE
             tests_.equal("runtime precharge is bank-specific", dut.sdram_addr, 0, cycle);
             tests_.equal("precharge open bank", open_[bank], true, cycle);
             tests_.equal("minimum active time", cycle - activated_ >= 2, true, cycle);
@@ -106,7 +114,8 @@ public:
             open_[bank] = false;
             last_precharge_ = cycle;
             break;
-        case 1:
+
+        case 1: // AUTO REFRESH
             for (bool open : open_)
                 tests_.equal("refresh needs all banks closed", open, false, cycle);
             tests_.equal("precharge/refresh timing", cycle - last_precharge_ >= 1, true, cycle);
@@ -115,7 +124,8 @@ public:
             last_refresh_ = cycle;
             ++refreshes;
             break;
-        case 7:
+
+        case 7: // NOP
             break;
         default:
             tests_.equal("unexpected runtime command", cmd, 7, cycle);
@@ -144,6 +154,8 @@ public:
         dut.eval();
         if (!ready()) return false;
         step();
+
+        // Change the request pins after acceptance to catch missing latches.
         dut.req_valid = 0;
         dut.req_write = !write;
         dut.req_addr = ~address;
@@ -155,6 +167,7 @@ public:
     uint32_t access(bool write, uint32_t address, uint32_t data = 0, unsigned strobes = 15,
                     bool error = false) {
         if (!issue(write, address, data, strobes) || !response()) return 0;
+
         tests_.equal("response status", dut.rsp_error, error, address);
         uint32_t result = dut.rsp_rdata;
         dut.rsp_ready = 1;

@@ -12,15 +12,19 @@ constexpr uint32_t edges[] = {0, 1, 2, 7, 31, 32, 33, 0x7fffffffu,
 
 template <typename Check>
 void operand_pairs(Check check) {
+    // Pair every boundary with every other boundary before sampling general inputs.
     for (uint32_t a : edges)
         for (uint32_t b : edges)
             check(a, b);
+
     std::mt19937 random(0x7559u);
     for (unsigned i = 0; i < 1024; ++i)
         check(random(), random());
 }
 
 uint32_t expected_div(uint32_t a, uint32_t b, bool signed_op, bool quotient) {
+    // RV32 defines results for zero divisors. Widen signed division so the
+    // host can also compute INT32_MIN / -1 without overflow.
     if (!b) return quotient ? UINT32_MAX : a;
     if (signed_op) {
         const int64_t dividend = signed_word(a);
@@ -39,15 +43,22 @@ void await_arithmetic(Checks& t, Model& dut, uint64_t test_case) {
     }
     t.equal("finishes in 32 cycles", dut.busy, 0, test_case);
 }
-}
+} // namespace
 
 void test_basic_alu(Checks& t, VerilatedContext& context) {
     VBasic_ALU dut(&context);
     dut.clk = 0;
+
+    // Use instruction-width arithmetic for wraparound and shift boundaries.
     operand_pairs([&](uint32_t a, uint32_t b) {
         const unsigned shift = b & 31;
         const uint32_t sign_fill = a & 0x80000000u && shift ? UINT32_MAX << (32 - shift) : 0;
-        struct Entry { const char* name; unsigned operation; uint32_t result; };
+        struct Entry {
+            const char* name;
+            unsigned operation;
+            uint32_t result;
+        };
+
         const Entry cases[] = {
             {"ADD", rv::add, a + b}, {"SUB", rv::sub, a - b}, {"SLL", rv::sll, a << shift},
             {"SLT", rv::slt, signed_word(a) < signed_word(b)}, {"SLTU", rv::sltu, a < b},
@@ -57,6 +68,7 @@ void test_basic_alu(Checks& t, VerilatedContext& context) {
         };
         dut.data1 = a;
         dut.data2 = b;
+
         for (auto entry : cases) {
             dut.OpCode = entry.operation;
             dut.eval();
@@ -71,6 +83,8 @@ void test_multiply(Checks& t, VerilatedContext& context) {
     dut.start = 0;
     tick(dut);
     dut.reset = 0;
+
+    // Check both halves of the product for every operand signedness.
     operand_pairs([&](uint32_t a, uint32_t b) {
         for (unsigned mode = 0; mode < 8; ++mode) {
             const bool sign_a = mode & 1;
@@ -79,6 +93,7 @@ void test_multiply(Checks& t, VerilatedContext& context) {
             const int64_t lhs = sign_a ? signed_word(a) : a;
             const int64_t rhs = sign_b ? signed_word(b) : b;
             const uint64_t exact = (sign_a || sign_b) ? uint64_t(lhs * rhs) : uint64_t(a) * b;
+
             dut.Multiplicand = a;
             dut.Multiplier = b;
             dut.rs1_signed = sign_a;
@@ -86,6 +101,7 @@ void test_multiply(Checks& t, VerilatedContext& context) {
             dut.Mulh = high;
             dut.start = 1;
             tick(dut);
+
             // Change each live input and assert another start during the busy interval.
             dut.Multiplicand = ~a;
             dut.Multiplier = ~b;
@@ -101,6 +117,8 @@ void test_multiply(Checks& t, VerilatedContext& context) {
             t.equal("idle result holds", dut.Product_out, expected, id);
         }
     });
+
+    // Reset during an accepted operation must discard its pending result.
     dut.start = 1;
     tick(dut);
     dut.reset = 1;
@@ -115,6 +133,8 @@ void test_divide(Checks& t, VerilatedContext& context) {
     dut.start = 0;
     tick(dut);
     dut.reset = 0;
+
+    // Check quotient and remainder for both signed and unsigned division.
     operand_pairs([&](uint32_t a, uint32_t b) {
         for (unsigned mode = 0; mode < 4; ++mode) {
             const bool sign = mode & 1;
@@ -125,6 +145,8 @@ void test_divide(Checks& t, VerilatedContext& context) {
             dut.Div = quotient;
             dut.start = 1;
             tick(dut);
+
+            // The divider should keep the operands and mode it accepted.
             dut.rs1 = ~a;
             dut.rs2 = ~b;
             dut._signed = !sign;
@@ -138,6 +160,8 @@ void test_divide(Checks& t, VerilatedContext& context) {
             t.equal("idle result holds", dut.result, expected, id);
         }
     });
+
+    // Reset must also cancel a divide that is still in progress.
     dut.start = 1;
     tick(dut);
     dut.reset = 1;
@@ -153,6 +177,8 @@ void test_alu_top(Checks& t, VerilatedContext& context) {
     dut.fwdMux1 = dut.fwdMux2 = 0;
     tick(dut);
     dut.reset = 0;
+
+    // Exercise forwarding and each operand selection on the combined ALU.
     dut.aluop = rv::add;
     dut.alusrc = rv::rs2;
     dut.pc = 0xfffffffcu;
@@ -161,12 +187,14 @@ void test_alu_top(Checks& t, VerilatedContext& context) {
     dut.imm = 0x12345000;
     dut.rs1_fwd_data = 80;
     dut.rs2_fwd_data = 100;
+
     auto evaluate = [&](uint32_t result, uint32_t store) {
         dut.eval();
         t.equal("execute result", dut.ALU_output, result);
         t.equal("store operand", dut.store_data, store);
         t.equal("zero flag", dut.zero, result == 0);
     };
+
     evaluate(16, 9);
     dut.fwdMux1 = 1;
     dut.fwdMux2 = 3;
@@ -178,14 +206,19 @@ void test_alu_top(Checks& t, VerilatedContext& context) {
     dut.alusrc = rv::link;
     evaluate(0, 100);
 
+    // Check that the combined ALU dispatches to the correct iterative unit.
     dut.alusrc = rv::rs2;
     dut.fwdMux1 = dut.fwdMux2 = 0;
     dut.rs1 = 0xfffffffeu;
     dut.rs2 = 0xffffffffu;
-    const struct { unsigned op; uint32_t result; } cases[] = {
+    const struct {
+        unsigned op;
+        uint32_t result;
+    } cases[] = {
         {rv::mul, 2}, {rv::mulh, 0}, {rv::mulhsu, 0xfffffffeu}, {rv::mulhu, 0xfffffffdu},
         {rv::div, 2}, {rv::divu, 0}, {rv::rem, 0}, {rv::remu, 0xfffffffeu},
     };
+
     for (auto entry : cases) {
         dut.aluop = entry.op;
         dut.start = 1;
