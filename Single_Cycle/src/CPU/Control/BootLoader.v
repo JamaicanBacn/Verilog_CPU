@@ -1,3 +1,5 @@
+`include "./Macros/Platform/MemoryPort.vh"
+
 // Loads an image into SDRAM before handing the memory port to the CPU.
 module BootLoader (
     input wire clk, reset,
@@ -36,7 +38,7 @@ assign sdram_req_valid = running ? cpu_req_valid : state == LOAD_WORD && boot_va
 assign sdram_req_write = running ? cpu_req_write : 1'b1;
 assign sdram_req_addr = running ? cpu_req_addr : boot_address;
 assign sdram_req_wdata = running ? cpu_req_wdata : boot_data;
-assign sdram_req_wstrb = running ? cpu_req_wstrb : 4'b1111;
+assign sdram_req_wstrb = running ? cpu_req_wstrb : `MEM_WORD_STROBES;
 
 always @(posedge clk) begin
     if (reset) begin
@@ -55,7 +57,7 @@ always @(posedge clk) begin
                 if (sdram_rsp_error) begin
                     state <= FAILED;
                 end else begin
-                    boot_address <= boot_address + 32'd4;
+                    boot_address <= boot_address + `MEM_WORD_BYTES;
                     state <= LOAD_WORD;
                 end
             end

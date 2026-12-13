@@ -1,5 +1,7 @@
+`include "./Macros/Platform/TangNano20K.vh"
+
 module CPU_rom_top #(
-    parameter integer FREQ_HZ = 27000000
+    parameter integer FREQ_HZ = `TANG_NANO_20K_CLOCK_HZ
 ) (
     input wire sys_clk, reset,
     output wire fault,

@@ -1,5 +1,10 @@
+`include "./Macros/ISA/InstructionFields.vh"
+`include "./Macros/Datapath/ExecutionControls.vh"
+`include "./Macros/Platform/MemoryPort.vh"
+`include "./Macros/Platform/TangNano20K.vh"
+
 module CPU_top #(
-    parameter integer FREQ_HZ = 27000000
+    parameter integer FREQ_HZ = `TANG_NANO_20K_CLOCK_HZ
 ) (
     input wire sys_clk,
     // The PC has asynchronous reset. The other stages sample reset on sys_clk.
@@ -99,7 +104,8 @@ MachineTrap machine (
     .instruction(instruction), .instruction_pc(pc), .rs1_value(decode_a),
     .fetch_error(state == FETCH_RESPONSE && rsp_valid && rsp_error),
     .decode_error(state == DECODE && decode_bubble),
-    .target_misaligned(state == EXECUTE_WAIT && !alu_busy && branch_taken && (|branch_target[1:0])),
+    .target_misaligned(state == EXECUTE_WAIT && !alu_busy && branch_taken &&
+                       (|branch_target[`RV_INSTRUCTION_ALIGN_BITS - 1:0])),
     .branch_target(branch_target),
     .data_misaligned(state == MEMORY && memory_access && misaligned),
     .data_error(state == DATA_RESPONSE && rsp_valid && rsp_error),
@@ -126,7 +132,7 @@ IDEX_reg decode_to_execute (
 ALU_top execute_stage (
     .clk(sys_clk), .reset(reset), .start(state == EXECUTE),
     .aluop(ex_op), .alusrc(ex_src), .pc(ex_pc), .rs1(ex_a), .rs2(ex_b), .imm(ex_imm),
-    .fwdMux1(2'b00), .fwdMux2(2'b00), .rs1_fwd_data(32'b0), .rs2_fwd_data(32'b0),
+    .fwdMux1(`FWD_NONE), .fwdMux2(`FWD_NONE), .rs1_fwd_data(32'b0), .rs2_fwd_data(32'b0),
     .ALU_output(alu_result), .store_data(store_data), .zero(), .busy(alu_busy)
 );
 
@@ -156,7 +162,7 @@ MEMWB_reg memory_to_writeback (
 );
 
 MemoryAccess lanes (
-    .funct3(mem_instruction[14:12]), .byte_offset(mem_address[1:0]),
+    .funct3(mem_instruction[14:12]), .byte_offset(mem_address[`MEM_BYTE_OFFSET_BITS - 1:0]),
     .store_data(mem_store_data), .read_data(rsp_data), .misaligned(misaligned),
     .write_data(store_word), .write_strobes(store_strobes), .load_value(load_value)
 );

@@ -20,6 +20,17 @@ This repository contains a 32-bit, little-endian RISC-V core and a controller fo
 
 The current bare-metal target is RV32IM with `Zicsr` and `Zifencei` in machine mode. Linux with virtual memory needs additional CPU and platform features, including atomics, supervisor and user modes, interrupts, and Sv32 address translation.
 
+## RTL constants
+
+The headers under `Single_Cycle/src/Macros` group constants by the hardware that uses them. State-machine states and values derived from the local logic stay with their modules.
+
+| Folder | Contents and users |
+| --- | --- |
+| [`ISA`](Single_Cycle/src/Macros/ISA) | RISC-V opcodes and function fields used by decode, branch, and memory access logic. `MachineMode.vh` defines machine CSR addresses, field positions, and exception codes for `MachineTrap`. |
+| [`Datapath`](Single_Cycle/src/Macros/Datapath) | Internal ALU and forwarding selectors, multiply and divide step counts, and branch target buffer geometry. |
+| [`Platform`](Single_Cycle/src/Macros/Platform) | The Tang Nano 20K clock, shared memory-port byte lanes, and EM638325 SDRAM commands, geometry, and timings. |
+| [`Boot`](Single_Cycle/src/Macros/Boot) | The SDRAM smoke-test program words used by `BootRom`, with the assembly instruction beside each word. |
+
 ## Boot interface
 
 Use [`CPU_rom_top`](Single_Cycle/src/CPU/CPU_rom_top.v) to boot automatically after reset. It connects [`BootRom`](Single_Cycle/src/CPU/Control/BootRom.v) to the CPU's boot inputs. The eight-word program writes and reads back `42` at `0x100`, then writes `42` to `0x104` as a success signature. If the readback fails, the program loops without writing the signature.

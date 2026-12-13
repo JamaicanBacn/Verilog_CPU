@@ -1,5 +1,9 @@
+`include "./Macros/Platform/Em638325.vh"
+`include "./Macros/Platform/MemoryPort.vh"
+`include "./Macros/Platform/TangNano20K.vh"
+
 module SDRAM #(
-    parameter integer FREQ_HZ = 27000000
+    parameter integer FREQ_HZ = `TANG_NANO_20K_CLOCK_HZ
 ) (
     input wire clk, reset,
     input wire req_valid, req_write,
@@ -24,44 +28,53 @@ module SDRAM #(
 // EM638325, four banks of 2048 rows by 256 32-bit words.
 // Pins are sampled by SDRAM on the falling edge of clk. The pad wrapper
 // supplies the inverted SDRAM clock. The host uses the rising edge of clk.
+localparam [63:0] NANOSECONDS_PER_SECOND = 64'd1_000_000_000;
 function integer clocks_for_ns;
     input integer ns;
     input round_up;
     reg [63:0] clocks;
     begin
-        clocks = (64'd1 * FREQ_HZ * ns + (round_up ? 64'd999999999 : 64'd0))
-                 / 64'd1000000000;
+        clocks = (64'd1 * FREQ_HZ * ns + (round_up ? NANOSECONDS_PER_SECOND - 64'd1 : 64'd0))
+                 / NANOSECONDS_PER_SECOND;
         clocks_for_ns = clocks[31:0];
     end
 endfunction
 
-localparam integer T_POWERUP = clocks_for_ns(200000, 1'b1);
-localparam integer T_RCD = clocks_for_ns(21, 1'b1);
-localparam integer T_RP = clocks_for_ns(21, 1'b1);
-localparam integer T_RFC = clocks_for_ns(63, 1'b1);
-localparam integer T_RAS = clocks_for_ns(42, 1'b1);
-localparam integer CAS_LATENCY = 2;
+localparam integer T_POWERUP = clocks_for_ns(`EM638325_POWERUP_NS, 1'b1);
+localparam integer T_RCD = clocks_for_ns(`EM638325_TRCD_NS, 1'b1);
+localparam integer T_RP = clocks_for_ns(`EM638325_TRP_NS, 1'b1);
+localparam integer T_RFC = clocks_for_ns(`EM638325_TRFC_NS, 1'b1);
+localparam integer T_RAS = clocks_for_ns(`EM638325_TRAS_NS, 1'b1);
+localparam integer CAS_LATENCY = `EM638325_CAS_CYCLES;
 localparam integer READ_TO_PRE = T_RAS > T_RCD + CAS_LATENCY ?
                                  T_RAS - T_RCD - CAS_LATENCY : 1;
-localparam integer WRITE_TO_PRE = T_RAS - T_RCD > 2 ? T_RAS - T_RCD : 2;
-localparam integer REFRESH_INTERVAL = clocks_for_ns(15625, 1'b0);
-// Refresh early enough that an in-flight access cannot overrun tREFI.
-localparam integer MAX_ACCESS = T_RCD + CAS_LATENCY + READ_TO_PRE + WRITE_TO_PRE + T_RP + 8;
+localparam integer WRITE_TO_PRE = T_RAS - T_RCD > `EM638325_WRITE_RECOVERY_CYCLES ?
+                                  T_RAS - T_RCD : `EM638325_WRITE_RECOVERY_CYCLES;
+localparam integer REFRESH_INTERVAL = clocks_for_ns(`EM638325_TREFI_NS, 1'b0);
+// Reserve time for controller state transitions as well as SDRAM timing.
+localparam integer REFRESH_GUARD_CYCLES = 8;
+localparam integer MAX_ACCESS = T_RCD + CAS_LATENCY + READ_TO_PRE + WRITE_TO_PRE + T_RP + REFRESH_GUARD_CYCLES;
 localparam integer REFRESH_TRIGGER = REFRESH_INTERVAL - MAX_ACCESS;
+
+// Host byte address layout, from most significant to least significant.
+// Bank, row, column, then the byte offset within a word.
+localparam integer SDRAM_WORD_ADDR_BITS = `EM638325_BANK_BITS + `EM638325_ROW_BITS + `EM638325_COLUMN_BITS;
+localparam integer SDRAM_BYTE_ADDR_BITS = SDRAM_WORD_ADDR_BITS + `MEM_BYTE_OFFSET_BITS;
 
 localparam [3:0] POWERUP = 0, ENABLE = 1, INIT_PRE = 2, INIT_REF1 = 3,
                  INIT_REF2 = 4, MODE_SET = 5, IDLE = 6, ACTIVATE = 7,
                  READ_CMD = 8, WRITE_CMD = 9, CAPTURE = 10, PRECHARGE = 11,
                  FINISH = 12, REFRESH = 13, GAP = 14;
 
-localparam [2:0] NOP = 3'b111, ACT = 3'b011, READ = 3'b101, WRITE = 3'b100,
-                 PRE = 3'b010, AUTO_REFRESH = 3'b001, MODE = 3'b000;
-
 reg [3:0] state, resume_state;
 integer gap_count, refresh_count;
 reg initialized;
 reg writing;
-reg [20:0] word_addr;
+reg [SDRAM_WORD_ADDR_BITS - 1:0] word_addr;
+wire [`EM638325_BANK_BITS - 1:0] address_bank;
+wire [`EM638325_ROW_BITS - 1:0] address_row;
+wire [`EM638325_COLUMN_BITS - 1:0] address_column;
+assign {address_bank, address_row, address_column} = word_addr;
 reg [31:0] write_data, read_data;
 reg [3:0] write_mask;
 reg [2:0] command;
@@ -75,36 +88,36 @@ assign dq_out = write_data;
 assign dq_oe = !reset && state == WRITE_CMD;
 
 always @* begin
-    command = NOP;
+    command = `EM638325_CMD_NOP;
     sdram_addr = 11'b0;
     sdram_ba = 2'b0;
-    sdram_dqm = initialized && !reset ? 4'b0000 : 4'b1111;
+    sdram_dqm = initialized && !reset ? `EM638325_DQM_UNMASKED : `EM638325_DQM_MASK_ALL;
     if (!reset) begin
         case (state)
             INIT_PRE: begin
-                command = PRE;
-                sdram_addr = 11'b10000000000; // All banks.
+                command = `EM638325_CMD_PRE;
+                sdram_addr = `EM638325_PRECHARGE_ALL_BANKS;
             end
-            INIT_REF1, INIT_REF2, REFRESH: command = AUTO_REFRESH;
+            INIT_REF1, INIT_REF2, REFRESH: command = `EM638325_CMD_REFRESH;
             MODE_SET: begin
-                command = MODE;
-                sdram_addr = 11'h020; // Sequential, burst length 1, CAS 2.
+                command = `EM638325_CMD_MODE;
+                sdram_addr = `EM638325_MODE_SINGLE_WORD_CAS2;
             end
             ACTIVATE: begin
-                command = ACT;
-                sdram_addr = word_addr[18:8];
-                sdram_ba = word_addr[20:19];
+                command = `EM638325_CMD_ACT;
+                sdram_addr = address_row;
+                sdram_ba = address_bank;
             end
             READ_CMD, WRITE_CMD: begin
-                command = state == WRITE_CMD ? WRITE : READ;
-                sdram_addr = {3'b000, word_addr[7:0]};
-                sdram_ba = word_addr[20:19];
+                command = state == WRITE_CMD ? `EM638325_CMD_WRITE : `EM638325_CMD_READ;
+                sdram_addr = {{(`EM638325_ROW_BITS - `EM638325_COLUMN_BITS){1'b0}}, address_column};
+                sdram_ba = address_bank;
                 if (state == WRITE_CMD)
                     sdram_dqm = write_mask;
             end
             PRECHARGE: begin
-                command = PRE;
-                sdram_ba = word_addr[20:19];
+                command = `EM638325_CMD_PRE;
+                sdram_ba = address_bank;
             end
             default: ;
         endcase
@@ -155,19 +168,19 @@ always @(posedge clk) begin
             INIT_PRE:  after_cycles(T_RP, INIT_REF1);
             INIT_REF1: after_cycles(T_RFC, INIT_REF2);
             INIT_REF2: after_cycles(T_RFC, MODE_SET);
-            MODE_SET:  after_cycles(2, IDLE);
+            MODE_SET:  after_cycles(`EM638325_MODE_RECOVERY_CYCLES, IDLE);
             IDLE: begin
                 initialized <= 1'b1;
                 if (refresh_due)
                     state <= REFRESH;
                 else if (req_valid && req_ready) begin
-                    if (|req_addr[31:23]) begin
+                    if (|req_addr[31:SDRAM_BYTE_ADDR_BITS]) begin
                         rsp_valid <= 1'b1;
                         rsp_error <= 1'b1;
                         rsp_rdata <= 32'b0;
                     end else begin
                         writing <= req_write;
-                        word_addr <= req_addr[22:2];
+                        word_addr <= req_addr[SDRAM_BYTE_ADDR_BITS - 1:`MEM_BYTE_OFFSET_BITS];
                         write_data <= req_wdata;
                         write_mask <= ~req_wstrb;
                         state <= ACTIVATE;

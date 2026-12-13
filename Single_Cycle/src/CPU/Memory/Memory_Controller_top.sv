@@ -1,5 +1,7 @@
+`include "./Macros/Platform/TangNano20K.vh"
+
 module Memory_Controller #(
-    parameter integer FREQ_HZ = 27000000
+    parameter integer FREQ_HZ = `TANG_NANO_20K_CLOCK_HZ
 ) (
     input wire sys_clk, reset,
     input wire req_valid, req_write,
