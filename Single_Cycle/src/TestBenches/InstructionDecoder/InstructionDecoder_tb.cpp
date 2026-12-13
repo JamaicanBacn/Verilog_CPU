@@ -55,10 +55,12 @@ void test_decoder(Checks& t, VerilatedContext& context) {
         check(rv::b(f, -4096), rv::invalid, rv::rs2, conditional ? branch : bubble);
         check(rv::i(rv::jalr, f, -7, 31, 0), f ? rv::invalid : rv::add,
               f ? rv::rs2 : rv::link, f ? bubble : reg | branch);
+        // FENCE and FENCE.I ignore the operand fields and never write rd.
+        check(rv::i(0x0f, f, -1, 31, 31), rv::invalid, rv::rs2, f < 2 ? 0 : bubble);
     }
     check(rv::j(1048574), rv::add, rv::link, reg | branch);
     check(rv::u(rv::lui, 0xfffff000), rv::pass_b, rv::immediate, reg);
     check(rv::u(rv::auipc, 0x80000000), rv::add, rv::pc_immediate, reg);
-    for (uint32_t unsupported : {0u, 0xffffffffu, 0x00000073u, 0x00100073u, 0x0000000fu})
+    for (uint32_t unsupported : {0u, 0xffffffffu, 0x00000073u, 0x00100073u})
         check(unsupported, rv::invalid, rv::rs2, bubble);
 }

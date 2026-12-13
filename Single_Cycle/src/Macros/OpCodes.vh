@@ -11,6 +11,7 @@
 `define LUI_opcode   7'b0110111
 `define AUIPC_opcode 7'b0010111
 `define ECALL_opcode 7'b1110011
+`define MISC_MEM_opcode 7'b0001111
 
 `define HIGH 1'b1
 `define LOW  1'b0

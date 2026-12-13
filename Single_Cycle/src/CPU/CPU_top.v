@@ -94,8 +94,16 @@ DecodeTop decode_stage (
 );
 
 MachineTrap machine (
-    .clk(sys_clk), .reset(reset), .execute(execute_system),
-    .instruction(instruction), .instruction_pc(instruction_pc), .rs1_value(decode_a),
+    .clk(sys_clk), .reset(reset), .execute(execute_system), .retire(retire),
+    // The PC stays on this instruction from fetch through retirement.
+    .instruction(instruction), .instruction_pc(pc), .rs1_value(decode_a),
+    .fetch_error(state == FETCH_RESPONSE && rsp_valid && rsp_error),
+    .decode_error(state == DECODE && decode_bubble),
+    .target_misaligned(state == EXECUTE_WAIT && !alu_busy && branch_taken && (|branch_target[1:0])),
+    .branch_target(branch_target),
+    .data_misaligned(state == MEMORY && memory_access && misaligned),
+    .data_error(state == DATA_RESPONSE && rsp_valid && rsp_error),
+    .data_address(mem_address), .data_store(mem_store),
     .valid(system_valid), .writeback(system_writeback), .redirect(system_redirect),
     .redirect_pc(system_pc), .csr_rdata(csr_rdata)
 );
@@ -197,33 +205,31 @@ always @(posedge sys_clk) begin
     if (reset) begin
         // The boot loader holds off this fetch until it releases SDRAM.
         state <= FETCH_REQUEST;
+    end else if (system_redirect) begin
+        // Trap entry and MRET redirect the PC on this same clock edge.
+        state <= FETCH_REQUEST;
     end else begin
         case (state)
             FETCH_REQUEST: if (req_ready)
                 state <= FETCH_RESPONSE;
             FETCH_RESPONSE: if (rsp_valid)
-                state <= rsp_error ? FAULT : DECODE;
+                state <= DECODE;
             DECODE:
-                if (system_valid)
-                    state <= SYSTEM_EXECUTE;
-                else
-                    state <= decode_bubble ? FAULT : EXECUTE;
+                state <= system_valid ? SYSTEM_EXECUTE : EXECUTE;
             SYSTEM_EXECUTE:
                 state <= FETCH_REQUEST;
             EXECUTE:
                 state <= EXECUTE_WAIT;
             EXECUTE_WAIT: if (!alu_busy)
-                state <= branch_taken && (|branch_target[1:0]) ? FAULT : MEMORY;
+                state <= MEMORY;
             MEMORY: begin
                 if (!memory_access)
                     state <= WRITEBACK;
-                else if (misaligned)
-                    state <= FAULT;
                 else if (req_ready)
                     state <= DATA_RESPONSE;
             end
             DATA_RESPONSE: if (rsp_valid)
-                state <= rsp_error ? FAULT : WRITEBACK;
+                state <= WRITEBACK;
             WRITEBACK:
                 state <= FETCH_REQUEST;
             FAULT:

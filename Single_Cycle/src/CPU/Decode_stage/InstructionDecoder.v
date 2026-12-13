@@ -128,7 +128,12 @@ always @* begin
             alusrc = `ALUSRC_PC_IMM;
             aluop = `ADD_OP;
         end
-        // Unsupported encodings have no side effects until trap handling exists.
+        `MISC_MEM_opcode: begin
+            // Every access completes before the next fetch. FENCE and
+            // FENCE.I can therefore retire without any additional work.
+            bubble = funct3 != 3'd0 && funct3 != 3'd1;
+        end
+        // Leave unsupported instructions without side effects for trap entry.
         default: ;
     endcase
 end

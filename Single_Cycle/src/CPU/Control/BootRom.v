@@ -33,7 +33,7 @@ always @* begin
         4'd4: boot_data = 32'h00219663; // bne  x3, x2, fail
         4'd5: boot_data = 32'h0030a223; // sw   x3, 4(x1)
         4'd6: boot_data = 32'h0000006f; // done: jal x0, done
-        4'd7: boot_data = 32'h00000000; // fail: illegal instruction
+        4'd7: boot_data = 32'h0000006f; // fail: stop here without writing the signature
         default: boot_data = 32'b0;
     endcase
 end

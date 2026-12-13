@@ -10,18 +10,19 @@ This repository contains a 32-bit, little-endian RISC-V core and a controller fo
 | Registers and decode | The register file has 32 integer registers, two read ports and one write port. `x0` is hardwired to zero. Decode extracts register fields and reconstructs immediates from their instruction formats. |
 | Integer execute | Supports `ADD`, `SUB`, `SLT`, `SLTU`, `SLL`, `SRL`, `SRA`, `XOR`, `OR` and `AND`, their applicable immediate forms, and `LUI` and `AUIPC`. |
 | Multiply and divide | The iterative units support `MUL`, `MULH`, `MULHSU`, `MULHU`, `DIV`, `DIVU`, `REM` and `REMU`. They handle divide by zero and signed division overflow. |
+| Memory ordering | `FENCE` and `FENCE.I` retire after earlier accesses finish. Fetch reads SDRAM directly, so later instructions see any completed writes to code. |
 | Control flow | Supports `BEQ`, `BNE`, `BLT`, `BGE`, `BLTU`, `BGEU`, `JAL` and `JALR`. Jump instructions can write the link address. The core requires four-byte instruction alignment. |
 | Loads and stores | Implements `LB`, `LBU`, `LH`, `LHU`, `LW`, `SB`, `SH` and `SW`. Addresses are byte offsets in SDRAM. Stores use byte masks to preserve neighboring bytes. |
 | SDRAM | The controller initializes the chip, schedules refreshes, and issues single-word reads and writes with CAS latency two. The pin wrapper uses the opposite phase of the system clock for SDRAM command sampling. |
-| Machine-mode traps | `ECALL` saves the instruction address and the cause, then jumps to a software handler. `MRET` resumes execution at the saved address. |
-| Fault indication | Unsupported instructions, misaligned memory or control-flow accesses, and out-of-range SDRAM accesses assert `fault` and stop instruction execution until reset. SDRAM refresh continues. |
+| Machine-mode traps | `ECALL`, `EBREAK`, illegal instructions, misaligned targets and data accesses, and instruction or data access faults enter the software handler. `MRET` returns to the saved PC. |
+| Fault indication | A failed SDRAM upload or an invalid internal CPU state asserts `fault` until reset. SDRAM refresh continues. |
 | Standalone pipeline control | The branch target buffer, forwarding unit and hazard detector have unit tests. The top resolves branches and completes writeback before fetching the next instruction, so it does not need prediction or forwarding. |
 
-The core currently targets bare-metal programs using this instruction subset. Running Linux will require a platform and privileged architecture, including trap handling and the other features required by the chosen kernel configuration.
+The current bare-metal target is RV32IM with `Zicsr` and `Zifencei` in machine mode. Linux with virtual memory needs additional CPU and platform features, including atomics, supervisor and user modes, interrupts, and Sv32 address translation.
 
 ## Boot interface
 
-Use [`CPU_rom_top`](Single_Cycle/src/CPU/CPU_rom_top.v) to boot automatically after reset. It connects [`BootRom`](Single_Cycle/src/CPU/Control/BootRom.v) to the CPU's boot inputs. The eight-word program writes and reads back `42` at `0x100`, then writes `42` to `0x104` as a success signature. If the readback fails, the program raises `fault` by executing an illegal instruction.
+Use [`CPU_rom_top`](Single_Cycle/src/CPU/CPU_rom_top.v) to boot automatically after reset. It connects [`BootRom`](Single_Cycle/src/CPU/Control/BootRom.v) to the CPU's boot inputs. The eight-word program writes and reads back `42` at `0x100`, then writes `42` to `0x104` as a success signature. If the readback fails, the program loops without writing the signature.
 
 Use `CPU_top` to supply an image through the boot port. Its [`BootLoader`](Single_Cycle/src/CPU/Control/BootLoader.v) writes the image to SDRAM and waits for each write response. After accepting the start command, it hands the SDRAM port to the CPU so the first instruction fetch can proceed.
 
@@ -33,16 +34,22 @@ The `O_sdram_*` and `IO_sdram_dq` ports connect to the SDRAM device. A board des
 
 ## Machine-mode traps
 
-[`MachineTrap`](Single_Cycle/src/CPU/Control/MachineTrap.v) holds the trap registers and decodes `ECALL`, `MRET`, and the six register and immediate CSR instructions. [`MemoryAccess`](Single_Cycle/src/CPU/Memory/MemoryAccess.v) handles load extension, store byte masks, and alignment checks. `CPU_top` connects both blocks to the datapath.
+[`MachineTrap`](Single_Cycle/src/CPU/Control/MachineTrap.v) handles trap entry, `MRET`, `WFI`, and the six register and immediate CSR instructions. `WFI` retires immediately on this hart. [`MemoryAccess`](Single_Cycle/src/CPU/Memory/MemoryAccess.v) handles load extension, store byte masks, and alignment checks.
 
 | CSR | Address | Role |
 | --- | --- | --- |
 | `mstatus` | `0x300` | Tracks the current and saved machine interrupt-enable bits (`MIE` and `MPIE`). `MPP` reads as machine mode. |
+| `misa` | `0x301` | Reports fixed RV32IM support. |
 | `mtvec` | `0x305` | Holds the four-byte-aligned handler address. This implementation uses direct mode. |
-| `mepc` | `0x341` | Saves the address of the `ECALL` instruction. Software can write a new return address. |
+| `mscratch` | `0x340` | Holds a value chosen by machine-mode software, such as a handler context pointer. |
+| `mepc` | `0x341` | Saves the faulting instruction PC. Software can write a new return address. |
 | `mcause` | `0x342` | Records the reason for the trap. An `ECALL` from machine mode records `11`. |
+| `mtval` | `0x343` | Records the faulting address or illegal instruction bits when applicable. |
+| `mcycle` / `mcycleh` | `0xb00` / `0xb80` | Hold the low and high halves of the cycle counter. |
+| `minstret` / `minstreth` | `0xb02` / `0xb82` | Hold the low and high halves of the retired-instruction counter. Faulting instructions do not retire. |
+| `mcountinhibit` | `0x320` | Lets machine-mode software stop the cycle and retirement counters independently. |
 
-Set `mtvec` before executing `ECALL`. On entry, the CPU saves `MIE` in `MPIE`, clears `MIE`, and jumps to the handler. To resume after the `ECALL`, the handler advances `mepc` by four and executes `MRET`. That restores `MIE` from `MPIE` and resumes at `mepc`.
+Set `mtvec` during startup. On trap entry, the CPU saves `MIE` in `MPIE`, clears `MIE`, and jumps to the handler. The handler can inspect `mcause`, `mepc`, and `mtval` before choosing where to resume. To continue after an `ECALL`, advance `mepc` by four and execute `MRET`. That restores `MIE` from `MPIE` and resumes at `mepc`.
 
 ## Run the tests
 
@@ -55,8 +62,8 @@ make -C Single_Cycle/src CPU_rom_top
 make -C Single_Cycle/src MachineTrap
 ```
 
-The CPU-top test uploads a small RISC-V program through the boot port and then runs it against a pin-level SDRAM model. It checks each load and store size, byte masks, a copy across an SDRAM row boundary, branches, jumps, multiply and divide, and the error paths. A success word written into SDRAM is the completion marker. The existing unit tests exercise the individual blocks and SDRAM timing sequences.
+The CPU-top test uploads a small RISC-V program through the boot port and then runs it against a pin-level SDRAM model. It checks each load and store size, byte masks, a copy across an SDRAM row boundary, branches, jumps, multiply and divide, and execution of rewritten code after `FENCE.I`. A success word written into SDRAM is the completion marker. The existing unit tests exercise the individual blocks and SDRAM timing sequences.
 
 The ROM boot test starts the CPU using only clock and reset, then observes a fresh write of `42` to SDRAM address `0x104` on both the initial boot and a second boot after reset.
 
-The `MachineTrap` test boots a program that installs a handler, calls it with `ECALL`, and resumes with `MRET`. The program stores the observed CSR values and a success signature in SDRAM. The test checks those values, the register and immediate CSR instructions, and rejection of unsupported SYSTEM encodings.
+The `MachineTrap` suite checks exception causes, saved PCs, `mtval`, `MRET` recovery, CSR access rules, and the cycle and retirement counters.

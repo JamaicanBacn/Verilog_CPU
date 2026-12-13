@@ -14,6 +14,16 @@ constexpr uint32_t product_addr = data_bank + 0x404;
 constexpr uint32_t signature_addr = data_bank + 0x408;
 constexpr uint32_t signature = 0x5a5;
 
+enum CsrOp { csrrw = 1, csrrs, csrrc, csrrwi = 5, csrrsi, csrrci };
+constexpr unsigned mstatus = 0x300, misa = 0x301, mtvec = 0x305, mcountinhibit = 0x320;
+constexpr unsigned mscratch = 0x340, mepc = 0x341, mcause = 0x342, mtval = 0x343;
+constexpr unsigned mcycle = 0xb00, minstret = 0xb02, mcycleh = 0xb80, minstreth = 0xb82;
+constexpr unsigned mhartid = 0xf14;
+
+uint32_t csr(unsigned op, unsigned rd, unsigned address, unsigned source) {
+    return address << 20 | source << 15 | op << 12 | rd << 7 | 0x73u;
+}
+
 // The test owns the simulated SDRAM chips only. Instructions, data and byte
 // masks cross the same bidirectional pins that the FPGA would drive.
 template <typename Cpu>
@@ -125,11 +135,16 @@ public:
         return word == memory_.end() ? 0u : word->second;
     }
 
-    bool wait_for_fault() {
-        for (unsigned wait = 0; wait < 500 && !dut.fault; ++wait)
+    bool wait_for_write(uint32_t address, uint32_t value) {
+        for (unsigned wait = 0; wait < 2000 && !dut.fault; ++wait) {
+            const auto transfer_count = transfers.size();
             step();
-        checks_.equal("fault raised within cycle limit", dut.fault, true);
-        return dut.fault;
+            if (transfer_count == transfers.size()) continue;
+            const auto& transfer = transfers.back();
+            if (transfer.write && transfer.address == address && transfer.value == value)
+                return true;
+        }
+        return false;
     }
 
     struct Transfer { uint32_t address, value; unsigned dqm; bool write; };
@@ -246,24 +261,28 @@ void test_cpu_top(Checks& t, VerilatedContext& context) {
         t.equal("SH drives the high halfword", packed_masks[2], 0b0011);
     }
 
-    // A faulting access must stop the CPU before another memory request.
-    // Reboot between cases to test reset of both the controller and the PC.
-    const std::vector<uint32_t> fault_cases[] = {
-        {rv::i(rv::load, 2, 1, 1, 0)},                  // Unaligned LW.
-        {rv::s(1, 1, 0, 0)},                           // Unaligned SH.
-        {rv::u(rv::lui, 0x00800000, 1), rv::i(rv::load, 2, 0, 2, 1)}, // Beyond SDRAM.
-        {rv::j(2, 0)},                                 // Misaligned jump.
-        {0},                                           // Unsupported instruction.
+    // Replace an instruction in SDRAM, read it back, then execute it.
+    constexpr uint32_t patched_pc = 0x40, fence_result = 0x100;
+    constexpr uint32_t new_instruction = 0x02a00193; // addi x3, x0, 42
+    std::vector<uint32_t> image = {
+        rv::i(rv::op_imm, 0, patched_pc, 1, 0),
+        rv::u(rv::lui, new_instruction & ~0xfffu, 2),
+        rv::i(rv::op_imm, 0, new_instruction & 0xfff, 2, 2),
+        rv::s(2, 0, 1, 2),
+        0x0330000f, // FENCE RW,RW.
+        rv::i(rv::load, 2, 0, 4, 1),
+        0x0000100f, // FENCE.I.
+        rv::b(1, 2, 0, 0), // An untaken misaligned branch must not trap.
+        rv::j(patched_pc - 0x20, 0),
     };
-    for (const auto& image : fault_cases) {
-        if (!board.boot(image) || !board.wait_for_fault()) return;
-        for (unsigned wait = 0; wait < 32; ++wait) board.step();
-        t.equal("fault stops additional memory transfers", board.transfers.size(), image.size());
-        for (unsigned i = 0; i < board.transfers.size(); ++i) {
-            t.equal("fault only allowed instruction fetches", board.transfers[i].write, false, i);
-            t.equal("fault test fetched from reset PC", board.transfers[i].address, i * 4, i);
-        }
-    }
+    image.resize(patched_pc / 4, 0);
+    image.push_back(rv::i(rv::op_imm, 0, 1, 3, 0));
+    image.push_back(rv::s(2, fence_result, 0, 4));
+    image.push_back(rv::s(2, fence_result + 4, 0, 3));
+    image.push_back(rv::j(0, 0));
+    if (!board.boot(image)) return;
+    t.equal("FENCE.I lets fetch see the patched instruction", board.wait_for_write(fence_result + 4, 42), true);
+    t.equal("FENCE lets the later load see the preceding store", board.read_word(fence_result), new_instruction);
 }
 
 void test_cpu_rom_top(Checks& t, VerilatedContext& context) {
@@ -301,16 +320,126 @@ void test_cpu_rom_top(Checks& t, VerilatedContext& context) {
     }
 }
 
+namespace {
+void test_synchronous_exceptions(Checks& t, VerilatedContext& context) {
+    constexpr uint32_t handler_pc = 0x80;
+    constexpr uint32_t fault_pc = 5 * 4, resume_pc = fault_pc + 4;
+    constexpr uint32_t invalid_address = 0x00800000;
+    constexpr uint32_t log_address = 0x200, unchanged = 27;
+
+    struct TrapCase {
+        const char* name;
+        uint32_t instruction, cause, value;
+        uint32_t saved_pc = fault_pc;
+    };
+    constexpr uint32_t unknown_csr = 0xfff;
+    const TrapCase cases[] = {
+        {"taken branch target alignment", rv::b(0, 2, 0, 0), 0, fault_pc + 2},
+        {"JAL target alignment", rv::j(2, 9), 0, fault_pc + 2},
+        {"JALR clears bit zero before checking alignment", rv::i(rv::jalr, 0, 3, 9, 0), 0, 2},
+        {"instruction access fault", rv::i(rv::jalr, 0, 0, 0, 2), 1, invalid_address, invalid_address},
+        {"misaligned load", rv::i(rv::load, 2, 1, 9, 0), 4, 1},
+        {"misaligned store", rv::s(1, 1, 0, 9), 6, 1},
+        {"load access fault", rv::i(rv::load, 2, 0, 9, 2), 5, invalid_address},
+        {"store access fault", rv::s(2, 0, 2, 9), 7, invalid_address},
+        {"breakpoint", 0x00100073, 3, fault_pc},
+        {"illegal instruction", 0xffffffff, 2, 0xffffffff},
+        {"unsupported CSR", csr(csrrs, 9, unknown_csr, 0), 2, csr(csrrs, 9, unknown_csr, 0)},
+        {"reserved SYSTEM encoding", csr(4, 9, mstatus, 0), 2, csr(4, 9, mstatus, 0)},
+        {"write to read-only CSR", csr(csrrw, 9, mhartid, 0), 2, csr(csrrw, 9, mhartid, 0)},
+        {"encoded nonzero rs1 attempts a write", csr(csrrs, 9, mhartid, 8), 2, csr(csrrs, 9, mhartid, 8)},
+    };
+
+    CpuBoard<VCPU_top> board(t, context);
+    for (const auto& test : cases) {
+        // Install one handler and give it a safe return PC. This also lets
+        // the instruction-fetch failure recover from outside the RAM window.
+        std::vector<uint32_t> image = {
+            rv::i(rv::op_imm, 0, handler_pc, 1, 0),
+            csr(csrrw, 0, mtvec, 1),
+            rv::u(rv::lui, invalid_address, 2),
+            rv::i(rv::op_imm, 0, unchanged, 9, 0),
+            rv::i(rv::op_imm, 0, resume_pc, 13, 0),
+            test.instruction,
+            rv::s(2, log_address + 12, 0, 9),
+            rv::j(0, 0),
+        };
+        image.resize(handler_pc / 4, 0);
+        image.insert(image.end(), {
+            csr(csrrs, 10, mcause, 0),
+            csr(csrrs, 11, mepc, 0),
+            csr(csrrs, 12, mtval, 0),
+            rv::s(2, log_address, 0, 10),
+            rv::s(2, log_address + 4, 0, 11),
+            rv::s(2, log_address + 8, 0, 12),
+            csr(csrrw, 0, mepc, 13),
+            0x30200073, // MRET.
+        });
+
+        if (!board.boot(image)) return;
+        t.equal(test.name, board.wait_for_write(log_address + 12, unchanged), true);
+        t.equal("trap reports its architectural cause", board.read_word(log_address), test.cause, test.instruction);
+        t.equal("trap saves the faulting PC", board.read_word(log_address + 4), test.saved_pc, test.instruction);
+        t.equal("trap records the faulting address or encoding", board.read_word(log_address + 8), test.value, test.instruction);
+
+        unsigned writes = 0;
+        for (const auto& transfer : board.transfers) {
+            if (!transfer.write) continue;
+            t.equal("only the handler and resumed program write to SDRAM",
+                    transfer.address, log_address + writes * 4, test.instruction);
+            ++writes;
+        }
+        t.equal("all trap results written before continuing", writes, 4, test.instruction);
+        t.equal("architectural exception does not halt the core", board.dut.fault, false, test.instruction);
+    }
+}
+
+void test_machine_csrs(Checks& t, CpuBoard<VCPU_top>& board) {
+    constexpr uint32_t results = 0x240;
+    const std::vector<uint32_t> image = {
+        csr(csrrwi, 0, misa, 0), // RV32IM is the only legal misa setting.
+        csr(csrrs, 3, misa, 0),
+        csr(csrrs, 4, mhartid, 0),
+        csr(csrrwi, 0, mscratch, 19),
+        csr(csrrs, 5, mscratch, 0),
+        csr(csrrwi, 0, mcountinhibit, 5), // Freeze both counters while setting their halves.
+        rv::i(rv::op_imm, 0, -1, 1, 0),
+        csr(csrrw, 0, minstret, 1),
+        csr(csrrwi, 0, minstreth, 1),
+        csr(csrrwi, 0, mcycle, 7),
+        csr(csrrwi, 0, mcycleh, 2),
+        csr(csrrs, 6, mcycle, 0),
+        csr(csrrs, 7, mcycleh, 0),
+        csr(csrrci, 0, mcountinhibit, 4), // Release only the instruction counter.
+        rv::i(rv::op_imm, 0, 0, 0, 0), // Low half wraps, carrying into the high half.
+        0x10500073, // WFI retires without sleeping on this core.
+        csr(csrrs, 8, minstret, 0),
+        csr(csrrs, 9, minstreth, 0),
+        rv::s(2, results, 0, 3),
+        rv::s(2, results + 4, 0, 4),
+        rv::s(2, results + 8, 0, 5),
+        rv::s(2, results + 12, 0, 6),
+        rv::s(2, results + 16, 0, 7),
+        rv::s(2, results + 20, 0, 8),
+        rv::s(2, results + 24, 0, 9),
+        rv::j(0, 0),
+    };
+    if (!board.boot(image)) return;
+    t.equal("CSR test reached its final store", board.wait_for_write(results + 24, 2), true);
+    t.equal("misa advertises RV32IM", board.read_word(results), 0x40001100u);
+    t.equal("the single hart has ID zero", board.read_word(results + 4), 0);
+    t.equal("mscratch retains its value", board.read_word(results + 8), 19);
+    t.equal("mcycle low half stays frozen", board.read_word(results + 12), 7);
+    t.equal("mcycle high half stays frozen", board.read_word(results + 16), 2);
+    t.equal("minstret counts normal instructions and WFI", board.read_word(results + 20), 1);
+    t.equal("minstret carries into its high half", board.read_word(results + 24), 2);
+}
+} // namespace
+
 void test_machine_trap(Checks& t, VerilatedContext& context) {
-    constexpr unsigned mstatus = 0x300, mtvec = 0x305, mepc = 0x341, mcause = 0x342;
     constexpr uint32_t handler_pc = 0x100;
     constexpr uint32_t results_base = 0x400, trap_signature_addr = 0x480;
     constexpr uint32_t trap_signature = 42;
-    enum CsrOp { csrrw = 1, csrrs, csrrc, csrrwi = 5, csrrsi, csrrci };
-
-    const auto csr = [](unsigned op, unsigned rd, unsigned address, unsigned source) {
-        return address << 20 | source << 15 | op << 12 | rd << 7 | 0x73u;
-    };
     std::vector<uint32_t> image;
     struct Result { const char* name; uint32_t value; };
     std::vector<Result> results;
@@ -325,6 +454,7 @@ void test_machine_trap(Checks& t, VerilatedContext& context) {
     emit(csr(csrrs, 3, mtvec, 0));
     emit(rv::i(rv::op_imm, 0, 8, 4, 0));
     emit(csr(csrrs, 0, mstatus, 4)); // Set MIE and discard the old value.
+    emit(csr(csrrwi, 0, mtval, 31));
     const uint32_t ecall_pc = static_cast<uint32_t>(image.size() * 4);
     emit(0x00000073); // ECALL
 
@@ -334,6 +464,8 @@ void test_machine_trap(Checks& t, VerilatedContext& context) {
     save(5, "handler read the machine ECALL cause", 11);
     save(6, "mepc captured the ECALL PC", ecall_pc);
     save(7, "trap cleared MIE and saved it in MPIE", 0x1880);
+    save(9, "ECALL cleared mtval", 0);
+    save(20, "ECALL did not retire", ecall_pc / 4);
     emit(csr(csrrc, 10, mstatus, 0));
     save(10, "MRET restored MIE and set MPIE", 0x1888);
     emit(csr(csrrc, 11, mstatus, 4));
@@ -359,29 +491,24 @@ void test_machine_trap(Checks& t, VerilatedContext& context) {
     emit(rv::j(0, 0));
 
     image.resize(handler_pc / 4, 0);
+    emit(csr(csrrs, 20, minstret, 0));
     emit(csr(csrrs, 5, mcause, 0));
     emit(csr(csrrs, 6, mepc, 0));
     emit(csr(csrrs, 7, mstatus, 0));
+    emit(csr(csrrs, 9, mtval, 0));
     emit(rv::i(rv::op_imm, 0, 7, 8, 6)); // Low PC bits are discarded by the CSR write.
     emit(csr(csrrw, 0, mepc, 8));
     emit(0x30200073); // MRET
 
     CpuBoard<VCPU_top> board(t, context);
     if (!board.boot(image)) return;
-    for (unsigned cycle = 0; cycle < 2000 && !board.dut.fault &&
-         board.read_word(trap_signature_addr) != trap_signature; ++cycle)
-        board.step();
-
+    t.equal("resumed program wrote its signature", board.wait_for_write(trap_signature_addr, trap_signature), true);
     t.equal("ECALL handler returned without fault", board.dut.fault, false);
-    t.equal("resumed program wrote its signature", board.read_word(trap_signature_addr), trap_signature);
     for (unsigned index = 0; index < results.size(); ++index) {
         const uint32_t address = results_base + index * 4;
         t.equal(results[index].name, board.read_word(address), results[index].value, address);
     }
 
-    // An unsupported CSR and a reserved SYSTEM encoding use the existing fault path.
-    for (uint32_t invalid : {csr(csrrs, 1, 0xfff, 0), csr(4, 1, mstatus, 0)}) {
-        if (!board.boot({invalid}) || !board.wait_for_fault()) return;
-        t.equal("invalid SYSTEM instruction only issued its fetch", board.transfers.size(), 1, invalid);
-    }
+    test_machine_csrs(t, board);
+    test_synchronous_exceptions(t, context);
 }
