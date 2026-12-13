@@ -1,10 +1,11 @@
+// Supplies a fixed program over the same boot port a host would use.
 module BootRom (
     input  wire        clk,
     input  wire        reset,
-    input  wire        boot_ready, // Signal from SDRAM controller indicating it's ready to accept the next word
-    output wire        boot_valid, // Signal to SDRAM controller indicating that boot_data is valid
-    output reg  [31:0] boot_data, // The current word of the boot sequence
-    output wire        boot_start // Signal to SDRAM controller indicating that the boot sequence is complete and the CPU can start executing
+    input  wire        boot_ready,
+    output wire        boot_valid,
+    output reg  [31:0] boot_data,
+    output wire        boot_start
 );
 
 localparam [3:0] WORD_COUNT = 4'd8;

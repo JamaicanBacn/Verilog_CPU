@@ -23,7 +23,7 @@ The core currently targets bare-metal programs using this instruction subset. Ru
 
 Use [`CPU_rom_top`](Single_Cycle/src/CPU/CPU_rom_top.v) to boot automatically after reset. It connects [`BootRom`](Single_Cycle/src/CPU/Control/BootRom.v) to the CPU's boot inputs. The eight-word program writes and reads back `42` at `0x100`, then writes `42` to `0x104` as a success signature. If the readback fails, the program raises `fault` by executing an illegal instruction.
 
-Use `CPU_top` to supply an image through the boot port.
+Use `CPU_top` to supply an image through the boot port. Its [`BootLoader`](Single_Cycle/src/CPU/Control/BootLoader.v) writes the image to SDRAM and waits for each write response. After accepting the start command, it hands the SDRAM port to the CPU so the first instruction fetch can proceed.
 
 1. Assert `reset` through a rising edge of `sys_clk` and release it in sync with that clock. The controller initializes SDRAM before asserting `boot_ready`. The default system clock is 27 MHz.
 2. Present each 32-bit image word on `boot_data` with `boot_valid` high. A word is accepted on a rising edge when `boot_ready` is high. Hold the word stable while waiting. The loader increments its address by four after each completed SDRAM write.

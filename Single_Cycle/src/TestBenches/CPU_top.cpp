@@ -37,11 +37,14 @@ public:
         dut.boot_valid = dut.boot_start = 0;
         dut.boot_data = 0;
         reset_cpu();
-        for (uint32_t word : image) {
+        for (unsigned index = 0; index < image.size(); ++index) {
             if (!wait_for_boot_ready()) return false;
-            dut.boot_data = word;
+            dut.boot_data = image[index];
             dut.boot_valid = 1;
+            // A start requested with the final word must wait for that write.
+            dut.boot_start = index + 1 == image.size();
             step();
+            checks_.equal("boot pauses while the write is in flight", dut.boot_ready, false, index);
         }
         dut.boot_valid = 0;
         if (!wait_for_boot_ready()) return false;
@@ -52,6 +55,7 @@ public:
         dut.boot_start = 1;
         step();
         dut.boot_start = 0;
+        checks_.equal("boot port closes after start", dut.boot_ready, false);
         return true;
     }
 
