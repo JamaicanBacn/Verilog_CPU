@@ -1,4 +1,6 @@
-`include "./Macros/OpCodes.vh"
+`include "./Macros/ISA/Opcodes.vh"
+`include "./Macros/ISA/InstructionFields.vh"
+`include "./Macros/Datapath/ExecutionControls.vh"
 
 module InstructionDecoder (
     input wire [31:0] instruction_in,
@@ -20,14 +22,14 @@ function [4:0] integer_op;
     input [2:0] funct;
     begin
         case (funct)
-            3'd0: integer_op = `ADD_OP;
-            3'd1: integer_op = `SLL_OP;
-            3'd2: integer_op = `SLT_OP;
-            3'd3: integer_op = `SLTU_OP;
-            3'd4: integer_op = `XOR_OP;
-            3'd5: integer_op = `SRL_OP;
-            3'd6: integer_op = `OR_OP;
-            3'd7: integer_op = `AND_OP;
+            `RV_FUNCT3_ADD_SUB: integer_op = `ADD_OP;
+            `RV_FUNCT3_SLL:     integer_op = `SLL_OP;
+            `RV_FUNCT3_SLT:     integer_op = `SLT_OP;
+            `RV_FUNCT3_SLTU:    integer_op = `SLTU_OP;
+            `RV_FUNCT3_XOR:     integer_op = `XOR_OP;
+            `RV_FUNCT3_SRL_SRA: integer_op = `SRL_OP;
+            `RV_FUNCT3_OR:      integer_op = `OR_OP;
+            `RV_FUNCT3_AND:     integer_op = `AND_OP;
             default: integer_op = `INVALID_OP;
         endcase
     end
@@ -37,14 +39,14 @@ function [4:0] multiply_divide_op;
     input [2:0] funct;
     begin
         case (funct)
-            3'd0: multiply_divide_op = `MUL_OP;
-            3'd1: multiply_divide_op = `MULH_OP;
-            3'd2: multiply_divide_op = `MULHSU_OP;
-            3'd3: multiply_divide_op = `MULHU_OP;
-            3'd4: multiply_divide_op = `DIV_OP;
-            3'd5: multiply_divide_op = `DIVU_OP;
-            3'd6: multiply_divide_op = `REM_OP;
-            3'd7: multiply_divide_op = `REMU_OP;
+            `RV_FUNCT3_MUL:    multiply_divide_op = `MUL_OP;
+            `RV_FUNCT3_MULH:   multiply_divide_op = `MULH_OP;
+            `RV_FUNCT3_MULHSU: multiply_divide_op = `MULHSU_OP;
+            `RV_FUNCT3_MULHU:  multiply_divide_op = `MULHU_OP;
+            `RV_FUNCT3_DIV:    multiply_divide_op = `DIV_OP;
+            `RV_FUNCT3_DIVU:   multiply_divide_op = `DIVU_OP;
+            `RV_FUNCT3_REM:    multiply_divide_op = `REM_OP;
+            `RV_FUNCT3_REMU:   multiply_divide_op = `REMU_OP;
             default: multiply_divide_op = `INVALID_OP;
         endcase
     end
@@ -62,11 +64,11 @@ always @* begin
     case (opcode)
         `R_opcode: begin
             case (funct7)
-                7'h00: aluop = integer_op(funct3);
-                7'h01: aluop = multiply_divide_op(funct3);
-                7'h20: begin
-                    if (funct3 == 3'd0) aluop = `SUB_OP;
-                    if (funct3 == 3'd5) aluop = `SRA_OP;
+                `RV_FUNCT7_BASE: aluop = integer_op(funct3);
+                `RV_FUNCT7_M:    aluop = multiply_divide_op(funct3);
+                `RV_FUNCT7_SUB_SRA: begin
+                    if (funct3 == `RV_FUNCT3_ADD_SUB) aluop = `SUB_OP;
+                    if (funct3 == `RV_FUNCT3_SRL_SRA) aluop = `SRA_OP;
                 end
                 default: ;
             endcase
@@ -75,10 +77,10 @@ always @* begin
         end
         `I_opcode: begin
             case (funct3)
-                3'd1: if (funct7 == 7'h00) aluop = `SLL_OP;
-                3'd5: begin
-                    if (funct7 == 7'h00) aluop = `SRL_OP;
-                    if (funct7 == 7'h20) aluop = `SRA_OP;
+                `RV_FUNCT3_SLL: if (funct7 == `RV_FUNCT7_BASE) aluop = `SLL_OP;
+                `RV_FUNCT3_SRL_SRA: begin
+                    if (funct7 == `RV_FUNCT7_BASE) aluop = `SRL_OP;
+                    if (funct7 == `RV_FUNCT7_SUB_SRA) aluop = `SRA_OP;
                 end
                 default: aluop = integer_op(funct3);
             endcase
@@ -87,7 +89,8 @@ always @* begin
             if (regwrite) alusrc = `ALUSRC_IMM;
         end
         `L_opcode: begin
-            if (funct3 <= 3'd2 || funct3 == 3'd4 || funct3 == 3'd5) begin
+            if (funct3 <= `RV_FUNCT3_MEM_WORD ||
+                funct3 == `RV_FUNCT3_MEM_BYTE_UNSIGNED || funct3 == `RV_FUNCT3_MEM_HALF_UNSIGNED) begin
                 memread = 1'b1;
                 regwrite = 1'b1;
                 bubble = 1'b0;
@@ -96,7 +99,7 @@ always @* begin
             end
         end
         `S_opcode: begin
-            if (funct3 <= 3'd2) begin
+            if (funct3 <= `RV_FUNCT3_MEM_WORD) begin
                 memwrite = 1'b1;
                 bubble = 1'b0;
                 alusrc = `ALUSRC_IMM;
@@ -104,11 +107,11 @@ always @* begin
             end
         end
         `B_opcode: begin
-            branch = funct3 == 3'd0 || funct3 == 3'd1 || funct3 >= 3'd4;
+            branch = funct3 == `RV_FUNCT3_BEQ || funct3 == `RV_FUNCT3_BNE || funct3 >= `RV_FUNCT3_BLT;
             bubble = !branch;
         end
         `JAL_opcode, `JALR_opcode: begin
-            if (opcode == `JAL_opcode || funct3 == 3'd0) begin
+            if (opcode == `JAL_opcode || funct3 == `RV_FUNCT3_JALR) begin
                 regwrite = 1'b1;
                 branch = 1'b1;
                 bubble = 1'b0;
@@ -131,7 +134,7 @@ always @* begin
         `MISC_MEM_opcode: begin
             // Every access completes before the next fetch. FENCE and
             // FENCE.I can therefore retire without any additional work.
-            bubble = funct3 != 3'd0 && funct3 != 3'd1;
+            bubble = funct3 != `RV_FUNCT3_FENCE && funct3 != `RV_FUNCT3_FENCE_I;
         end
         // Leave unsupported instructions without side effects for trap entry.
         default: ;

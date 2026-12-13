@@ -3,7 +3,7 @@ MODEL_DIR := obj_dir/models
 REGRESSION := obj_dir/regression
 VERILATOR_ROOT := $(shell $(VERILATOR) --getenv VERILATOR_ROOT)
 RTL := $(sort $(wildcard CPU/*.v CPU/*/*.v CPU/Memory/*.sv))
-RTL_HEADERS := $(wildcard Macros/*.vh)
+RTL_HEADERS := $(sort $(wildcard Macros/*.vh Macros/*/*.vh))
 # The repository groups related modules in shared files and keeps some legacy ports.
 LINT_FLAGS := -Wall -Wno-DECLFILENAME -Wno-UNUSEDSIGNAL -Wno-PINCONNECTEMPTY
 

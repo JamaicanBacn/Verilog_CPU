@@ -1,4 +1,4 @@
-`include "./Macros/OpCodes.vh"
+`include "./Macros/ISA/Opcodes.vh"
 
 module ImmGen (
     input wire [31:0] instruction_in,

@@ -1,3 +1,5 @@
+`include "./Macros/Datapath/ExecutionControls.vh"
+
 module MulSignHandler (
     input wire [31:0] rs1,
     input wire rs1_signed,
@@ -33,7 +35,7 @@ always @(posedge clk) begin
         Product_out <= 32'b0;
         busy <= 1'b0;
     end else if (busy) begin
-        if (step == 5'd31) begin
+        if (step == `MULDIV_LAST_STEP) begin
             Product_out <= high_word ? product[63:32] : product[31:0];
             busy <= 1'b0;
         end else begin

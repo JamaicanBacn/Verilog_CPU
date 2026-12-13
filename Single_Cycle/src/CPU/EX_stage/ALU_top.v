@@ -1,4 +1,5 @@
-`include "./Macros/OpCodes.vh"
+`include "./Macros/ISA/InstructionFields.vh"
+`include "./Macros/Datapath/ExecutionControls.vh"
 
 module ALU_control (
     input wire [31:0] instruction_in,
@@ -34,12 +35,12 @@ module ALU_top (
     output wire zero, busy
 );
 
-wire [31:0] operand_rs1 = fwdMux1 == 2'b00 ? rs1 : rs1_fwd_data;
-assign store_data = fwdMux2 == 2'b00 ? rs2 : rs2_fwd_data;
+wire [31:0] operand_rs1 = fwdMux1 == `FWD_NONE ? rs1 : rs1_fwd_data;
+assign store_data = fwdMux2 == `FWD_NONE ? rs2 : rs2_fwd_data;
 
 wire use_pc = alusrc == `ALUSRC_LINK || alusrc == `ALUSRC_PC_IMM;
 wire [31:0] operand_a = use_pc ? pc : operand_rs1;
-wire [31:0] operand_b = alusrc == `ALUSRC_LINK ? 32'd4 :
+wire [31:0] operand_b = alusrc == `ALUSRC_LINK ? `RV_INSTRUCTION_BYTES :
                         alusrc == `ALUSRC_RS2 ? store_data : imm;
 
 wire mul = aluop == `MUL_OP || aluop == `MULH_OP ||
