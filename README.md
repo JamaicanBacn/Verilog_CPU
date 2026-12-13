@@ -55,15 +55,49 @@ Set `mtvec` during startup. On trap entry, the CPU saves `MIE` in `MPIE`, clears
 
 Use GNU Make, a C++17 compiler and a Verilator version with `--pins-inout-enables`. The regression was developed with Verilator 5.032.
 
+### Full regression
+
+Run from the repository root in Linux or WSL.
+
 ```sh
 make -C Single_Cycle/src -j4 lint test
-make -C Single_Cycle/src CPU_top
-make -C Single_Cycle/src CPU_rom_top
-make -C Single_Cycle/src MachineTrap
 ```
 
-The CPU-top test uploads a small RISC-V program through the boot port and then runs it against a pin-level SDRAM model. It checks each load and store size, byte masks, a copy across an SDRAM row boundary, branches, jumps, multiply and divide, and execution of rewritten code after `FENCE.I`. A success word written into SDRAM is the completion marker. The existing unit tests exercise the individual blocks and SDRAM timing sequences.
+From PowerShell, start the same command in Debian WSL.
 
-The ROM boot test starts the CPU using only clock and reset, then observes a fresh write of `42` to SDRAM address `0x104` on both the initial boot and a second boot after reset.
+```powershell
+wsl -d Debian -- make -C Single_Cycle/src -j4 lint test
+```
 
-The `MachineTrap` suite checks exception causes, saved PCs, `mtval`, `MRET` recovery, CSR access rules, and the cycle and retirement counters.
+### Individual suites
+
+Replace `MachineTrap` with any Make target in the table. From PowerShell, prefix the command with `wsl -d Debian --`.
+
+```sh
+make -C Single_Cycle/src -j4 MachineTrap
+```
+
+| Make target | What it checks |
+| --- | --- |
+| `ProgramCounter` | Sequential stepping, halt, redirects, reset priority, and address wraparound. |
+| `BTB` | Branch target hits and misses, tag collisions, updates, invalidation, and reset. |
+| `InstructionDecoder` | Register fields, control signals, integer and M-extension operations, and reserved encodings. |
+| `DecodeTop` | Instruction decode, immediate generation, and register-file wiring. |
+| `RegFile` | Both read ports, clocked writes, reset, and `x0` staying zero. |
+| `ImmGen` | Immediate formats, sign extension, and boundary offsets. |
+| `Basic_ALU` | Integer arithmetic, comparisons, shifts, and bitwise operations. |
+| `ALU_top` | Operand selection, forwarded operands, and routing to the multiplier and divider. |
+| `MultiplicationUnit` | Low and high product words for signed, unsigned, and mixed operands, plus busy and reset behavior. |
+| `DivisionUnit` | Quotients and remainders, division by zero, signed overflow, and busy and reset behavior. |
+| `Branch_decision_Unit` | Branch conditions, signed and unsigned comparisons, and jump targets. |
+| `ForwardingUnit` | Forwarding source selection, producer priority, bubbles, and load data. |
+| `HarzardDetection_Control` | Load-use stalls and control-flow redirects, including bubble handling. |
+| `IFID_reg` | Fetch payload capture, hold, and flush. |
+| `IDEX_reg` | Decode payload and control transfer, reset, and bubble masking. |
+| `EXMEM_reg` | Execute result and store data transfer, reset, and bubble masking. |
+| `MEMWB_reg` | ALU and memory result transfer, writeback control, reset, and bubble masking. |
+| `Memory_Controller` | SDRAM initialization, bus commands, byte masks, address mapping, refresh, and response backpressure. |
+| `Integration` | Existing CPU blocks executing a small instruction sequence with SDRAM reads and writes. |
+| `CPU_top` | Host boot handshake and SDRAM handoff, all load and store sizes, SDRAM row crossing, `FENCE`, and execution of rewritten code after `FENCE.I`. |
+| `CPU_rom_top` | Boot from reset without a host upload and a fresh SDRAM write of `42` to `0x104` on both boots. |
+| `MachineTrap` | Precise exceptions and `MRET` recovery, all CSR instruction forms, read-only CSR protection, and cycle and retirement counters. |
