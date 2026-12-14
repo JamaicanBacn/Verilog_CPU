@@ -10,8 +10,9 @@ LINT_FLAGS := -Wall -Wno-DECLFILENAME -Wno-UNUSEDSIGNAL -Wno-PINCONNECTEMPTY
 MODELS := ProgramCounter BTB InstructionDecoder DecodeTop RegFile ImmGen \
           Basic_ALU ALU_top ALU_control Imm_gen MultiplicationUnit DivisionUnit \
           Branch_decision_Unit ForwardingUnit HarzardDetection_Control \
-          IFID_reg IDEX_reg EXMEM_reg MEMWB_reg Memory_Controller SDRAM SystemBus CPU_Core CPU_top CPU_rom_top
+          IFID_reg IDEX_reg EXMEM_reg MEMWB_reg Memory_Controller SDRAM Uart SystemBus CPU_Core CPU_top CPU_rom_top
 MODEL_FLAGS_SystemBus := "-GRAM_BASE=32'h80000000"
+MODEL_FLAGS_Uart := -GFREQ_HZ=921600
 # Preserve the real bidirectional pads and expose the drive value and enable to C++.
 MODEL_FLAGS_CPU_top := --pins-inout-enables
 MODEL_FLAGS_CPU_rom_top := --pins-inout-enables
@@ -25,7 +26,7 @@ VERILATOR_INCLUDES := -isystem "$(VERILATOR_ROOT)/include" \
 SUITES := ProgramCounter BTB InstructionDecoder DecodeTop RegFile ImmGen Basic_ALU \
           ALU_top MultiplicationUnit DivisionUnit Branch_decision_Unit ForwardingUnit \
           HarzardDetection_Control IFID_reg IDEX_reg EXMEM_reg MEMWB_reg \
-          Memory_Controller Integration CPU_top CPU_rom_top MachineTrap SystemBus
+          Memory_Controller Integration CPU_top CPU_rom_top MachineTrap Uart UartBoot SystemBus
 
 .PHONY: all build test clean lint $(SUITES) $(addprefix lint-,$(MODELS))
 all: test

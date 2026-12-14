@@ -1,6 +1,6 @@
 # RV32 CPU with SDRAM
 
-This repository contains a 32-bit, little-endian RISC-V core and a controller for the Tang Nano 20K's 8 MiB SDRAM. One instruction moves through fetch, decode, execute, memory and writeback at a time. Instruction fetch and data accesses share the SDRAM interface.
+This repository contains a 32-bit, little-endian RISC-V core and a controller for the Tang Nano 20K's 8 MiB SDRAM. One instruction moves through fetch, decode, execute, memory and writeback at a time. Separate instruction and data ports share a system bus connected to SDRAM and a memory-mapped UART.
 
 ## RTL top modules
 
@@ -8,7 +8,8 @@ The synthesizable entry points and integration wrappers live under [`Single_Cycl
 
 | Module | Role |
 | --- | --- |
-| [`CPU_top`](Single_Cycle/src/CPU/Top/CPU_top.v) | CPU and SDRAM controller with a host boot port. |
+| [`CPU_Core`](Single_Cycle/src/CPU/Top/CPU_Core.v) | Board-independent CPU with separate instruction and data ports and a configurable reset vector. |
+| [`CPU_top`](Single_Cycle/src/CPU/Top/CPU_top.v) | CPU, system bus, UART and SDRAM controller with a host boot port. |
 | [`CPU_rom_top`](Single_Cycle/src/CPU/Top/CPU_rom_top.v) | CPU and SDRAM controller that boot from the onboard program. |
 | [`DecodeTop`](Single_Cycle/src/CPU/Top/DecodeTop.v) | Connects instruction decode, immediate generation, and the integer register file. |
 | [`ALU_top`](Single_Cycle/src/CPU/Top/ALU_top.v) | Connects operand selection to the integer ALU and the multiply and divide units. |
@@ -18,13 +19,13 @@ The synthesizable entry points and integration wrappers live under [`Single_Cycl
 
 | Feature | Behavior |
 | --- | --- |
-| Boot and fetch | A host or the onboard ROM loader streams instruction words into SDRAM at byte address zero. The program counter starts there, advances by four, and takes resolved branch and jump targets. |
+| Boot and fetch | A host or the onboard ROM loader streams instruction words into SDRAM at local offset zero. The program counter starts at `RAM_BASE`, advances by four, and takes resolved branch and jump targets. |
 | Registers and decode | The register file has 32 integer registers, two read ports and one write port. `x0` is hardwired to zero. Decode extracts register fields and reconstructs immediates from their instruction formats. |
 | Integer execute | Supports `ADD`, `SUB`, `SLT`, `SLTU`, `SLL`, `SRL`, `SRA`, `XOR`, `OR` and `AND`, their applicable immediate forms, and `LUI` and `AUIPC`. |
 | Multiply and divide | The iterative units support `MUL`, `MULH`, `MULHSU`, `MULHU`, `DIV`, `DIVU`, `REM` and `REMU`. They handle divide by zero and signed division overflow. |
 | Memory ordering | `FENCE` and `FENCE.I` retire after earlier accesses finish. Fetch reads SDRAM directly, so later instructions see any completed writes to code. |
 | Control flow | Supports `BEQ`, `BNE`, `BLT`, `BGE`, `BLTU`, `BGEU`, `JAL` and `JALR`. Jump instructions can write the link address. The core requires four-byte instruction alignment. |
-| Loads and stores | Implements `LB`, `LBU`, `LH`, `LHU`, `LW`, `SB`, `SH` and `SW`. Addresses are byte offsets in SDRAM. Stores use byte masks to preserve neighboring bytes. |
+| Loads and stores | Implements `LB`, `LBU`, `LH`, `LHU`, `LW`, `SB`, `SH` and `SW`. The bus translates physical byte addresses to device offsets. Stores use byte masks to preserve neighboring bytes. |
 | SDRAM | The controller initializes the chip, schedules refreshes, and issues single-word reads and writes with CAS latency two. The pin wrapper uses the opposite phase of the system clock for SDRAM command sampling. |
 | Machine-mode traps | `ECALL`, `EBREAK`, illegal instructions, misaligned targets and data accesses, and instruction or data access faults enter the software handler. `MRET` returns to the saved PC. |
 | Fault indication | A failed SDRAM upload or an invalid internal CPU state asserts `fault` until reset. SDRAM refresh continues. |
@@ -43,6 +44,24 @@ The headers under `Single_Cycle/src/Macros` group constants by the hardware that
 | [`Platform`](Single_Cycle/src/Macros/Platform) | The Tang Nano 20K clock, shared memory-port byte lanes, and EM638325 SDRAM commands, geometry, and timings. |
 | [`Boot`](Single_Cycle/src/Macros/Boot) | The SDRAM smoke-test program words used by `BootRom`, with the assembly instruction beside each word. |
 
+## System bus and UART
+
+[`SystemBus`](Single_Cycle/src/CPU/Memory/SystemBus.sv) accepts one transaction at a time. On contention it alternates between instruction and data requests. Hold each request and its byte address, data and write strobes stable until `valid && ready` on a rising edge. Targets return a separate response starting no earlier than the following cycle and hold it until accepted. Reset cancels pending transfers on both sides.
+
+| Default physical range | Target |
+| --- | --- |
+| `0x00000000–0x007FFFFF` | 8 MiB SDRAM, executable |
+| `0x10000000` | UART DATA, read or write the low byte |
+| `0x10000004` | UART STATUS, read only |
+
+`CPU_top` parameters `RAM_BASE` and `UART_BASE` relocate the windows. Keep them word aligned and disjoint. The first fetch uses `RAM_BASE` and the loader always writes local SDRAM offset zero. Link uploaded programs for the selected base. The built-in ROM smoke test uses the default map. Unmapped accesses and fetches from the UART raise access faults.
+
+[`Uart`](Single_Cycle/src/CPU/Peripherals/Uart.sv) uses 8N1, least significant bit first. The divisor rounds to the nearest clock count (234 at 27 MHz and the default `UART_BAUD` of 115200). Connect `uart_tx` and `uart_rx` at the board wrapper and tie unused RX high.
+
+- STATUS bits 0 through 3 report TX ready, RX valid, overrun and framing error respectively.
+- A DATA write waits until TX is ready. Use a byte or word store at offset zero. Writes without lane zero, writes to STATUS and accesses at other offsets return an error.
+- Reading DATA returns the oldest buffered byte or zero if empty and clears RX valid and both error flags. Check RX valid to distinguish a received zero. The one-byte buffer drops additional bytes on overrun and discards frames with a bad stop bit.
+
 ## Boot interface
 
 Use `CPU_rom_top` to boot automatically after reset. It connects [`BootRom`](Single_Cycle/src/CPU/Control/BootRom.v) to the CPU's boot inputs. The eight-word program writes and reads back `42` at `0x100`, then writes `42` to `0x104` as a success signature. If the readback fails, the program loops without writing the signature.
@@ -51,7 +70,7 @@ Use `CPU_top` to supply an image through the boot port. Its [`BootLoader`](Singl
 
 1. Assert `reset` through a rising edge of `sys_clk` and release it in sync with that clock. The controller initializes SDRAM before asserting `boot_ready`. The default system clock is 27 MHz.
 2. Present each 32-bit image word on `boot_data` with `boot_valid` high. A word is accepted on a rising edge when `boot_ready` is high. Hold the word stable while waiting. The loader increments its address by four after each completed SDRAM write.
-3. After the final word, drive `boot_valid` low and assert `boot_start` on a rising edge with `boot_ready` high. The core then fetches at address zero.
+3. After the final word, drive `boot_valid` low and assert `boot_start` on a rising edge with `boot_ready` high. The core then fetches at `RAM_BASE` (zero by default).
 
 The `O_sdram_*` and `IO_sdram_dq` ports connect to the SDRAM device. A board design supplies the clock, reset, and pin and timing constraints.
 
@@ -124,4 +143,6 @@ make -C Single_Cycle/src -j4 MachineTrap
 | `CPU_top` | Host boot handshake and SDRAM handoff, all load and store sizes, SDRAM row crossing, `FENCE`, and execution of rewritten code after `FENCE.I`. |
 | `CPU_rom_top` | Boot from reset without a host upload and a fresh SDRAM write of `42` to `0x104` on both boots. |
 | `MachineTrap` | Precise exceptions and `MRET` recovery, all CSR instruction forms, read-only CSR protection, and cycle and retirement counters. |
+| `Uart` | 8N1 transmit and receive timing, register access, stalls, overrun and framing errors. |
+| `UartBoot` | Host boot through SDRAM, CPU status read and byte store, and the resulting serial frame on TX. |
 | `SystemBus` | Relocated RAM, arbitration under stalls, response routing, byte enables and invalid addresses. |

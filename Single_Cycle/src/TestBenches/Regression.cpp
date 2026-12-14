@@ -26,6 +26,9 @@ void test_machine_trap(Checks&, VerilatedContext&);
 
 void test_bus(Checks&, VerilatedContext&);
 
+void test_uart_boot(Checks&, VerilatedContext&);
+void test_uart(Checks&, VerilatedContext&);
+
 int main(int argc, char** argv) {
     // Make uses the same names for individual test targets.
     const struct Suite {
@@ -60,6 +63,8 @@ int main(int argc, char** argv) {
         {"CPU_rom_top", test_cpu_rom_top},
         {"MachineTrap", test_machine_trap},
         {"SystemBus", test_bus},
+        {"Uart", test_uart},
+        {"UartBoot", test_uart_boot},
     };
 
     if (argc > 2) {

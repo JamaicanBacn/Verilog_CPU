@@ -34,6 +34,7 @@ public:
         : dut(&context), checks_(checks) {}
 
     void reset_cpu() {
+        dut.uart_rx = 1;
         dut.reset = 1;
         dut.IO_sdram_dq = 0;
         read_cycle_ = 0;
@@ -551,4 +552,24 @@ void test_machine_trap(Checks& t, VerilatedContext& context) {
 
     test_machine_csrs(t, board);
     test_synchronous_exceptions(t, context);
+}
+
+void test_uart_boot(Checks& t, VerilatedContext& context) {
+    CpuBoard<VCPU_top> board(t, context);
+    // Read STATUS, add 64 to TX-ready, then transmit 'A'.
+    if (!board.boot({
+        0x100000b7,                        // lui x1, 0x10000
+        rv::i(rv::load, 2, 4, 2, 1),       // lw x2, 4(x1)
+        rv::i(rv::op_imm, 0, 64, 2, 2),    // addi x2, x2, 64
+        rv::s(0, 0, 1, 2),                 // sb x2, 0(x1)
+        rv::j(0, 0)
+    })) return;
+    for (int i = 0; i < 1000 && board.dut.uart_tx; ++i) board.step();
+    constexpr unsigned frame = (1 << 9) | ('A' << 1);
+    for (int bit = 0; bit < 10; ++bit) {
+        t.equal("UART frame from CPU", board.dut.uart_tx, (frame >> bit) & 1, bit);
+        for (int i = 0; i < 234; ++i) board.step();
+    }
+    t.equal("idle after stop", board.dut.uart_tx, 1);
+    t.equal("booted without fault", board.dut.fault, 0);
 }
