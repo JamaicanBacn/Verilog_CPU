@@ -10,7 +10,7 @@ LINT_FLAGS := -Wall -Wno-DECLFILENAME -Wno-UNUSEDSIGNAL -Wno-PINCONNECTEMPTY
 MODELS := ProgramCounter BTB InstructionDecoder DecodeTop RegFile ImmGen \
           Basic_ALU ALU_top ALU_control Imm_gen MultiplicationUnit DivisionUnit \
           Branch_decision_Unit ForwardingUnit HarzardDetection_Control \
-          IFID_reg IDEX_reg EXMEM_reg MEMWB_reg Memory_Controller SDRAM CPU_top CPU_rom_top
+          IFID_reg IDEX_reg EXMEM_reg MEMWB_reg Memory_Controller SDRAM CPU_Core CPU_top CPU_rom_top
 # Preserve the real bidirectional pads and expose the drive value and enable to C++.
 MODEL_FLAGS_CPU_top := --pins-inout-enables
 MODEL_FLAGS_CPU_rom_top := --pins-inout-enables

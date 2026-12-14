@@ -1,6 +1,8 @@
 `include "./Macros/ISA/InstructionFields.vh"
 
-module ProgramCounter (
+module ProgramCounter #(
+    parameter [31:0] RESET_VECTOR = 0
+) (
     input wire clk,
     input wire [31:0] Src1,
     input wire PcWrite, halt, reset,
@@ -9,7 +11,7 @@ module ProgramCounter (
 
 always @(posedge clk or posedge reset) begin
     if (reset)
-        PC_output <= 32'b0;
+        PC_output <= RESET_VECTOR;
     else if (PcWrite)
         PC_output <= Src1;
     else if (!halt)
