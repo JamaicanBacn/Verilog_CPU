@@ -24,6 +24,8 @@ void test_cpu_top(Checks&, VerilatedContext&);
 void test_cpu_rom_top(Checks&, VerilatedContext&);
 void test_machine_trap(Checks&, VerilatedContext&);
 
+void test_bus(Checks&, VerilatedContext&);
+
 int main(int argc, char** argv) {
     // Make uses the same names for individual test targets.
     const struct Suite {
@@ -57,6 +59,7 @@ int main(int argc, char** argv) {
         {"CPU_top", test_cpu_top},
         {"CPU_rom_top", test_cpu_rom_top},
         {"MachineTrap", test_machine_trap},
+        {"SystemBus", test_bus},
     };
 
     if (argc > 2) {

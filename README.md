@@ -124,3 +124,4 @@ make -C Single_Cycle/src -j4 MachineTrap
 | `CPU_top` | Host boot handshake and SDRAM handoff, all load and store sizes, SDRAM row crossing, `FENCE`, and execution of rewritten code after `FENCE.I`. |
 | `CPU_rom_top` | Boot from reset without a host upload and a fresh SDRAM write of `42` to `0x104` on both boots. |
 | `MachineTrap` | Precise exceptions and `MRET` recovery, all CSR instruction forms, read-only CSR protection, and cycle and retirement counters. |
+| `SystemBus` | Relocated RAM, arbitration under stalls, response routing, byte enables and invalid addresses. |
