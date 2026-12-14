@@ -67,3 +67,13 @@ $(REGRESSION): $(TEST_OBJECTS) $(MODELS_LIBS) $(RUNTIME_OBJECTS)
 
 clean:
 	$(RM) -r obj_dir
+
+# A software run needs just the board model, not every unit-test model.
+.PHONY: simulator
+simulator: obj_dir/md32
+
+obj_dir/md32: Simulator/Runner.cpp Simulator/Image.h TestBenches/CpuBoard.h TestBenches/TestSupport.h \
+              $(MODEL_DIR)/CPU_top/VCPU_top__ALL.a $(RUNTIME_OBJECTS)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -std=c++17 -pthread -ITestBenches \
+	    -I$(MODEL_DIR)/CPU_top $(VERILATOR_INCLUDES) $(LDFLAGS) \
+	    $(filter %.cpp %.a %.o,$^) $(LDLIBS) -o $@
