@@ -22,7 +22,7 @@ The current bare-metal target is RV32IM with `Zicsr` and `Zifencei` in machine m
 
 ## RTL constants
 
-The headers under `Single_Cycle/src/Macros` group constants by the hardware that uses them. State-machine states and values derived from the local logic stay with their modules.
+The headers under `Single_Cycle/src/Macros` group constants by the hardware that uses them. State-machine states and values derived from the local logic stay with their modules. The [datasheet and specification index](docs/datasheets/README.md) lists the local PDFs and the pages that explain these constants.
 
 | Folder | Contents and users |
 | --- | --- |
