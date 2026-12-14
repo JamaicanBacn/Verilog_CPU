@@ -2,7 +2,7 @@
     .globl _start
     .type _start, @function
 _start:
-    # The linker places the stack just above the last SDRAM word.
+    # The linker places the stack below the reserved exit mailbox.
     la sp, _stack_top
 
     # The upload already populated .data. Clear .bss even on warm boots.
@@ -17,7 +17,11 @@ _start:
 .Lmain:
     call main
 
-    # No OS to return to. Leave the return code in a0 for a debugger.
+    # Drain TX before the simulator observes the return code on SDRAM.
+    mv s0, a0
+    call uart_flush
+    la t0, _exit_status
+    sw s0, 0(t0)
 .Lhalt:
     j .Lhalt
     .size _start, . - _start

@@ -47,7 +47,8 @@ SECTIONS
     } > RAM :globals
 
     /* Leave at least 16 KiB for the downward-growing, ABI-aligned stack. */
-    _stack_top = ORIGIN(RAM) + LENGTH(RAM);
+    _exit_status = ORIGIN(RAM) + LENGTH(RAM) - 4;
+    _stack_top = ORIGIN(RAM) + LENGTH(RAM) - 16;
     ASSERT(_start == ORIGIN(RAM), "Reset must enter _start")
     ASSERT(_bss_end <= _stack_top - 16K, "Image overlaps reserved stack")
 }
