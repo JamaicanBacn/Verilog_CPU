@@ -6,6 +6,13 @@ MEMORY
     RAM (rwx) : ORIGIN = 0x00000000, LENGTH = 8M
 }
 
+/* Keep executable code and writable globals in separate ELF segments. */
+PHDRS
+{
+    code PT_LOAD FLAGS(5); /* read, execute */
+    globals PT_LOAD FLAGS(6); /* read, write */
+}
+
 SECTIONS
 {
     /* The host boot loader starts fetching at the first uploaded word. */
@@ -13,12 +20,13 @@ SECTIONS
     {
         KEEP(*(.text.start))
         *(.text .text.*)
-    } > RAM
+    } > RAM :code
 
     .rodata :
     {
         *(.rodata .rodata.* .srodata .srodata.*)
-    } > RAM
+        . = ALIGN(4);
+    } > RAM :code
 
     /* Load and execution addresses coincide in SDRAM. The boot upload
        initializes .data in place. Pad the image to a whole bus word. */
@@ -26,7 +34,7 @@ SECTIONS
     {
         *(.data .data.* .sdata .sdata.*)
         . = ALIGN(4);
-    } > RAM
+    } > RAM :globals
 
     .bss (NOLOAD) :
     {
@@ -36,7 +44,7 @@ SECTIONS
         *(COMMON)
         . = ALIGN(4);
         _bss_end = .;
-    } > RAM
+    } > RAM :globals
 
     /* Leave at least 16 KiB for the downward-growing, ABI-aligned stack. */
     _stack_top = ORIGIN(RAM) + LENGTH(RAM);
