@@ -4,16 +4,16 @@ This repository contains a 32-bit, little-endian RISC-V core and a controller fo
 
 ## RTL top modules
 
-The synthesizable entry points and integration wrappers live under [`Single_Cycle/src/CPU/Top`](Single_Cycle/src/CPU/Top).
+The synthesizable entry points and integration wrappers live under [`MD32_CPU/src/CPU/Top`](MD32_CPU/src/CPU/Top).
 
 | Module | Role |
 | --- | --- |
-| [`CPU_Core`](Single_Cycle/src/CPU/Top/CPU_Core.v) | Board-independent CPU with separate instruction and data ports and a configurable reset vector. |
-| [`CPU_top`](Single_Cycle/src/CPU/Top/CPU_top.v) | CPU, system bus, UART and SDRAM controller with a host boot port. |
-| [`CPU_rom_top`](Single_Cycle/src/CPU/Top/CPU_rom_top.v) | CPU and SDRAM controller that boot from the onboard program. |
-| [`DecodeTop`](Single_Cycle/src/CPU/Top/DecodeTop.v) | Connects instruction decode, immediate generation, and the integer register file. |
-| [`ALU_top`](Single_Cycle/src/CPU/Top/ALU_top.v) | Connects operand selection to the integer ALU and the multiply and divide units. |
-| [`Memory_Controller`](Single_Cycle/src/CPU/Top/Memory_Controller_top.sv) | Connects the SDRAM controller to the board pins. |
+| [`CPU_Core`](MD32_CPU/src/CPU/Top/CPU_Core.v) | Board-independent CPU with separate instruction and data ports and a configurable reset vector. |
+| [`CPU_top`](MD32_CPU/src/CPU/Top/CPU_top.v) | CPU, system bus, UART and SDRAM controller with a host boot port. |
+| [`CPU_rom_top`](MD32_CPU/src/CPU/Top/CPU_rom_top.v) | CPU and SDRAM controller that boot from the onboard program. |
+| [`DecodeTop`](MD32_CPU/src/CPU/Top/DecodeTop.v) | Connects instruction decode, immediate generation, and the integer register file. |
+| [`ALU_top`](MD32_CPU/src/CPU/Top/ALU_top.v) | Connects operand selection to the integer ALU and the multiply and divide units. |
+| [`Memory_Controller`](MD32_CPU/src/CPU/Top/Memory_Controller_top.sv) | Connects the SDRAM controller to the board pins. |
 
 ## Current features
 
@@ -35,18 +35,18 @@ The current bare-metal target is RV32IM with `Zicsr` and `Zifencei` in machine m
 
 ## RTL constants
 
-The headers under `Single_Cycle/src/Macros` group constants by the hardware that uses them. State-machine states and values derived from the local logic stay with their modules. The [datasheet and specification index](docs/datasheets/README.md) lists the local PDFs and the pages that explain these constants.
+The headers under `MD32_CPU/src/Macros` group constants by the hardware that uses them. State-machine states and values derived from the local logic stay with their modules. The [datasheet and specification index](docs/datasheets/README.md) lists the local PDFs and the pages that explain these constants.
 
 | Folder | Contents and users |
 | --- | --- |
-| [`ISA`](Single_Cycle/src/Macros/ISA) | RISC-V opcodes and function fields used by decode, branch, and memory access logic. `MachineMode.vh` defines machine CSR addresses, field positions, and exception codes for `MachineTrap`. |
-| [`Datapath`](Single_Cycle/src/Macros/Datapath) | Internal ALU and forwarding selectors, multiply and divide step counts, and branch target buffer geometry. |
-| [`Platform`](Single_Cycle/src/Macros/Platform) | The Tang Nano 20K clock, shared memory-port byte lanes, and EM638325 SDRAM commands, geometry, and timings. |
-| [`Boot`](Single_Cycle/src/Macros/Boot) | The SDRAM smoke-test program words used by `BootRom`, with the assembly instruction beside each word. |
+| [`ISA`](MD32_CPU/src/Macros/ISA) | RISC-V opcodes and function fields used by decode, branch, and memory access logic. `MachineMode.vh` defines machine CSR addresses, field positions, and exception codes for `MachineTrap`. |
+| [`Datapath`](MD32_CPU/src/Macros/Datapath) | Internal ALU and forwarding selectors, multiply and divide step counts, and branch target buffer geometry. |
+| [`Platform`](MD32_CPU/src/Macros/Platform) | The Tang Nano 20K clock, shared memory-port byte lanes, and EM638325 SDRAM commands, geometry, and timings. |
+| [`Boot`](MD32_CPU/src/Macros/Boot) | The SDRAM smoke-test program words used by `BootRom`, with the assembly instruction beside each word. |
 
 ## System bus and UART
 
-[`SystemBus`](Single_Cycle/src/CPU/Memory/SystemBus.sv) accepts one transaction at a time. On contention it alternates between instruction and data requests. Hold each request and its byte address, data and write strobes stable until `valid && ready` on a rising edge. Targets return a separate response starting no earlier than the following cycle and hold it until accepted. Reset cancels pending transfers on both sides.
+[`SystemBus`](MD32_CPU/src/CPU/Memory/SystemBus.sv) accepts one transaction at a time. On contention it alternates between instruction and data requests. Hold each request and its byte address, data and write strobes stable until `valid && ready` on a rising edge. Targets return a separate response starting no earlier than the following cycle and hold it until accepted. Reset cancels pending transfers on both sides.
 
 | Default physical range | Target |
 | --- | --- |
@@ -56,7 +56,7 @@ The headers under `Single_Cycle/src/Macros` group constants by the hardware that
 
 `CPU_top` parameters `RAM_BASE` and `UART_BASE` relocate the windows. Keep them word aligned and disjoint. The first fetch uses `RAM_BASE` and the loader always writes local SDRAM offset zero. Link uploaded programs for the selected base. The built-in ROM smoke test uses the default map. Unmapped accesses and fetches from the UART raise access faults.
 
-[`Uart`](Single_Cycle/src/CPU/Peripherals/Uart.sv) uses 8N1, least significant bit first. The divisor rounds to the nearest clock count (234 at 27 MHz and the default `UART_BAUD` of 115200). Connect `uart_tx` and `uart_rx` at the board wrapper and tie unused RX high.
+[`Uart`](MD32_CPU/src/CPU/Peripherals/Uart.sv) uses 8N1, least significant bit first. The divisor rounds to the nearest clock count (234 at 27 MHz and the default `UART_BAUD` of 115200). Connect `uart_tx` and `uart_rx` at the board wrapper and tie unused RX high.
 
 - STATUS bits 0 through 3 report TX ready, RX valid, overrun and framing error respectively.
 - A DATA write waits until TX is ready. Use a byte or word store at offset zero. Writes without lane zero, writes to STATUS and accesses at other offsets return an error.
@@ -64,9 +64,9 @@ The headers under `Single_Cycle/src/Macros` group constants by the hardware that
 
 ## Boot interface
 
-Use `CPU_rom_top` to boot automatically after reset. It connects [`BootRom`](Single_Cycle/src/CPU/Control/BootRom.v) to the CPU's boot inputs. The eight-word program writes and reads back `42` at `0x100`, then writes `42` to `0x104` as a success signature. If the readback fails, the program loops without writing the signature.
+Use `CPU_rom_top` to boot automatically after reset. It connects [`BootRom`](MD32_CPU/src/CPU/Control/BootRom.v) to the CPU's boot inputs. The eight-word program writes and reads back `42` at `0x100`, then writes `42` to `0x104` as a success signature. If the readback fails, the program loops without writing the signature.
 
-Use `CPU_top` to supply an image through the boot port. Its [`BootLoader`](Single_Cycle/src/CPU/Control/BootLoader.v) writes the image to SDRAM and waits for each write response. After accepting the start command, it hands the SDRAM port to the CPU so the first instruction fetch can proceed.
+Use `CPU_top` to supply an image through the boot port. Its [`BootLoader`](MD32_CPU/src/CPU/Control/BootLoader.v) writes the image to SDRAM and waits for each write response. After accepting the start command, it hands the SDRAM port to the CPU so the first instruction fetch can proceed.
 
 1. Assert `reset` through a rising edge of `sys_clk` and release it in sync with that clock. The controller initializes SDRAM before asserting `boot_ready`. The default system clock is 27 MHz.
 2. Present each 32-bit image word on `boot_data` with `boot_valid` high. A word is accepted on a rising edge when `boot_ready` is high. Hold the word stable while waiting. The loader increments its address by four after each completed SDRAM write.
@@ -76,7 +76,7 @@ The `O_sdram_*` and `IO_sdram_dq` ports connect to the SDRAM device. A board des
 
 ## Machine-mode traps
 
-[`MachineTrap`](Single_Cycle/src/CPU/Control/MachineTrap.v) handles trap entry, `MRET`, `WFI`, and the six register and immediate CSR instructions. `WFI` retires immediately on this hart. [`MemoryAccess`](Single_Cycle/src/CPU/Memory/MemoryAccess.v) handles load extension, store byte masks, and alignment checks.
+[`MachineTrap`](MD32_CPU/src/CPU/Control/MachineTrap.v) handles trap entry, `MRET`, `WFI`, and the six register and immediate CSR instructions. `WFI` retires immediately on this hart. [`MemoryAccess`](MD32_CPU/src/CPU/Memory/MemoryAccess.v) handles load extension, store byte masks, and alignment checks.
 
 | CSR | Address | Role |
 | --- | --- | --- |
@@ -102,13 +102,13 @@ Use GNU Make, a C++17 compiler and a Verilator version with `--pins-inout-enable
 Run from the repository root in Linux or WSL.
 
 ```sh
-make -C Single_Cycle/src -j4 lint test
+make -C MD32_CPU/src -j4 lint test
 ```
 
 From PowerShell, start the same command in Debian WSL.
 
 ```powershell
-wsl -d Debian -- make -C Single_Cycle/src -j4 lint test
+wsl -d Debian -- make -C MD32_CPU/src -j4 lint test
 ```
 
 ### Individual suites
@@ -116,7 +116,7 @@ wsl -d Debian -- make -C Single_Cycle/src -j4 lint test
 Replace `MachineTrap` with any Make target in the table. From PowerShell, prefix the command with `wsl -d Debian --`.
 
 ```sh
-make -C Single_Cycle/src -j4 MachineTrap
+make -C MD32_CPU/src -j4 MachineTrap
 ```
 
 | Make target | What it checks |

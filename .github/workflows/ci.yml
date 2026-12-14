@@ -25,4 +25,4 @@ jobs:
           persist-credentials: false
 
       - name: Lint and test, including SDRAM boot
-        run: make -C Single_Cycle/src -j4 lint test
+        run: make -C MD32_CPU/src -j4 lint test
