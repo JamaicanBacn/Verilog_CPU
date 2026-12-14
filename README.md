@@ -1,6 +1,18 @@
 # RV32 CPU with SDRAM
 
-This repository contains a 32-bit, little-endian RISC-V core and a controller for the Tang Nano 20K's 8 MiB SDRAM. The synthesizable entry point is [`CPU_top`](Single_Cycle/src/CPU/CPU_top.v). It uses the existing fetch, decode, execute, memory and writeback blocks. One instruction moves through those stages at a time, and instruction fetch and data accesses share the SDRAM interface.
+This repository contains a 32-bit, little-endian RISC-V core and a controller for the Tang Nano 20K's 8 MiB SDRAM. One instruction moves through fetch, decode, execute, memory and writeback at a time. Instruction fetch and data accesses share the SDRAM interface.
+
+## RTL top modules
+
+The synthesizable entry points and integration wrappers live under [`Single_Cycle/src/CPU/Top`](Single_Cycle/src/CPU/Top).
+
+| Module | Role |
+| --- | --- |
+| [`CPU_top`](Single_Cycle/src/CPU/Top/CPU_top.v) | CPU and SDRAM controller with a host boot port. |
+| [`CPU_rom_top`](Single_Cycle/src/CPU/Top/CPU_rom_top.v) | CPU and SDRAM controller that boot from the onboard program. |
+| [`DecodeTop`](Single_Cycle/src/CPU/Top/DecodeTop.v) | Connects instruction decode, immediate generation, and the integer register file. |
+| [`ALU_top`](Single_Cycle/src/CPU/Top/ALU_top.v) | Connects operand selection to the integer ALU and the multiply and divide units. |
+| [`Memory_Controller`](Single_Cycle/src/CPU/Top/Memory_Controller_top.sv) | Connects the SDRAM controller to the board pins. |
 
 ## Current features
 
@@ -33,7 +45,7 @@ The headers under `Single_Cycle/src/Macros` group constants by the hardware that
 
 ## Boot interface
 
-Use [`CPU_rom_top`](Single_Cycle/src/CPU/CPU_rom_top.v) to boot automatically after reset. It connects [`BootRom`](Single_Cycle/src/CPU/Control/BootRom.v) to the CPU's boot inputs. The eight-word program writes and reads back `42` at `0x100`, then writes `42` to `0x104` as a success signature. If the readback fails, the program loops without writing the signature.
+Use `CPU_rom_top` to boot automatically after reset. It connects [`BootRom`](Single_Cycle/src/CPU/Control/BootRom.v) to the CPU's boot inputs. The eight-word program writes and reads back `42` at `0x100`, then writes `42` to `0x104` as a success signature. If the readback fails, the program loops without writing the signature.
 
 Use `CPU_top` to supply an image through the boot port. Its [`BootLoader`](Single_Cycle/src/CPU/Control/BootLoader.v) writes the image to SDRAM and waits for each write response. After accepting the start command, it hands the SDRAM port to the CPU so the first instruction fetch can proceed.
 
