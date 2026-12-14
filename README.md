@@ -93,11 +93,24 @@ The `O_sdram_*` and `IO_sdram_dq` ports connect to the SDRAM device. A board des
 
 Set `mtvec` during startup. On trap entry, the CPU saves `MIE` in `MPIE`, clears `MIE`, and jumps to the handler. The handler can inspect `mcause`, `mepc`, and `mtval` before choosing where to resume. To continue after an `ECALL`, advance `mepc` by four and execute `MRET`. That restores `MIE` from `MPIE` and resumes at `mepc`.
 
+## Run bare-metal C
+
+In Debian WSL or Linux, install the [software dependencies](software/README.md) and run these commands from the repository root.
+
+```sh
+make -j4 run
+make run PROGRAM=fibonacci
+make -j4 software-test
+make -j4 test
+```
+
+The runner uploads compiled C through the host boot port and samples UART TX. The root `test` target runs RTL lint, hardware tests and the software regression. GitHub Actions runs the hardware and software jobs on pushes and pull requests.
+
 ## Run the tests
 
 Use GNU Make, a C++17 compiler and a Verilator version with `--pins-inout-enables`. The regression was developed with Verilator 5.032.
 
-### Full regression
+### Full RTL regression
 
 Run from the repository root in Linux or WSL.
 
@@ -145,4 +158,5 @@ make -C MD32_CPU/src -j4 MachineTrap
 | `MachineTrap` | Precise exceptions and `MRET` recovery, all CSR instruction forms, read-only CSR protection, and cycle and retirement counters. |
 | `Uart` | 8N1 transmit and receive timing, register access, stalls, overrun and framing errors. |
 | `UartBoot` | Host boot through SDRAM, CPU status read and byte store, and the resulting serial frame on TX. |
+| `software-test` (repository root) | GCC-built ELF and binary programs on CPU_top, serial output, startup, counters, exit codes, timeout and invalid images. |
 | `SystemBus` | Relocated RAM, arbitration under stalls, response routing, byte enables and invalid addresses. |

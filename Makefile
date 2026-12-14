@@ -20,3 +20,8 @@ software:
 
 test:
 	$(MAKE) -C $(CPU) lint test
+	$(MAKE) software-test
+
+.PHONY: software-test
+software-test: simulator
+	python3 software/tests/regression.py $(SIM)
