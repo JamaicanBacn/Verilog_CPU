@@ -12,6 +12,8 @@ public:
     void equal(const char* field, uint64_t actual, uint64_t expected, uint64_t test_case = 0) {
         ++total_;
         if (actual == expected) return;
+
+        // Limit repeated diagnostics from exhaustive loops but count every failure.
         if (++failures_ <= 20) {
             std::cerr << suite_ << " / " << field << " (case 0x" << std::hex << test_case
                       << "): got 0x" << actual << ", expected 0x" << expected << std::dec << '\n';
@@ -32,6 +34,7 @@ private:
 
 template <typename Model>
 void tick(Model& dut) {
+    // Settle inputs before the rising edge and return with the clock low.
     dut.clk = 0;
     dut.eval();
     dut.clk = 1;

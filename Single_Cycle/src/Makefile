@@ -2,17 +2,18 @@ VERILATOR ?= verilator
 MODEL_DIR := obj_dir/models
 REGRESSION := obj_dir/regression
 VERILATOR_ROOT := $(shell $(VERILATOR) --getenv VERILATOR_ROOT)
-RTL := $(sort $(wildcard CPU/*.v CPU/*/*.v CPU/Memory/*.sv))
-RTL_HEADERS := $(wildcard Macros/*.vh)
+RTL := $(sort $(wildcard CPU/*.v CPU/*.sv CPU/*/*.v CPU/*/*.sv))
+RTL_HEADERS := $(sort $(wildcard Macros/*.vh Macros/*/*.vh))
 # The repository groups related modules in shared files and keeps some legacy ports.
 LINT_FLAGS := -Wall -Wno-DECLFILENAME -Wno-UNUSEDSIGNAL -Wno-PINCONNECTEMPTY
 
 MODELS := ProgramCounter BTB InstructionDecoder DecodeTop RegFile ImmGen \
           Basic_ALU ALU_top ALU_control Imm_gen MultiplicationUnit DivisionUnit \
           Branch_decision_Unit ForwardingUnit HarzardDetection_Control \
-          IFID_reg IDEX_reg EXMEM_reg MEMWB_reg Memory_Controller SDRAM CPU_top
+          IFID_reg IDEX_reg EXMEM_reg MEMWB_reg Memory_Controller SDRAM CPU_top CPU_rom_top
 # Preserve the real bidirectional pads and expose the drive value and enable to C++.
 MODEL_FLAGS_CPU_top := --pins-inout-enables
+MODEL_FLAGS_CPU_rom_top := --pins-inout-enables
 MODELS_LIBS := $(foreach m,$(MODELS),$(MODEL_DIR)/$(m)/V$(m)__ALL.a)
 MODEL_INCLUDES := $(foreach m,$(MODELS),-I$(MODEL_DIR)/$(m))
 TEST_SOURCES := $(sort $(wildcard TestBenches/*.cpp TestBenches/*/*.cpp))
@@ -23,7 +24,7 @@ VERILATOR_INCLUDES := -isystem "$(VERILATOR_ROOT)/include" \
 SUITES := ProgramCounter BTB InstructionDecoder DecodeTop RegFile ImmGen Basic_ALU \
           ALU_top MultiplicationUnit DivisionUnit Branch_decision_Unit ForwardingUnit \
           HarzardDetection_Control IFID_reg IDEX_reg EXMEM_reg MEMWB_reg \
-          Memory_Controller Integration CPU_top
+          Memory_Controller Integration CPU_top CPU_rom_top MachineTrap
 
 .PHONY: all build test clean lint $(SUITES) $(addprefix lint-,$(MODELS))
 all: test

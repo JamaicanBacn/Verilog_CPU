@@ -1,4 +1,6 @@
-`include "./Macros/OpCodes.vh"
+`include "./Macros/ISA/Opcodes.vh"
+`include "./Macros/ISA/InstructionFields.vh"
+`include "./Macros/Datapath/ExecutionControls.vh"
 
 module ForwardingControl (
     input wire [4:0] memwb_rd, exmem_rd,
@@ -12,18 +14,18 @@ module ForwardingControl (
 
 wire writes_exmem = exmem_WriteToRegister && !exmem_bubble;
 wire writes_memwb = memwb_WriteToRegister && !memwb_bubble;
-wire [1:0] memwb_source = MemRead ? 2'b11 : 2'b10;
+wire [1:0] memwb_source = MemRead ? `FWD_MEMWB_LOAD : `FWD_MEMWB_ALU;
 
 function [1:0] select_forwarding;
     input [4:0] source;
     input used_operand, exmem_match, memwb_match, exmem_load;
     input [1:0] writeback_source;
     begin
-        select_forwarding = 2'b00;
-        if (used_operand && source != 5'b0) begin
+        select_forwarding = `FWD_NONE;
+        if (used_operand && source != `RV_X0) begin
             // A newer load shadows an older write. The hazard unit stalls the consumer.
             if (exmem_match)
-                select_forwarding = exmem_load ? 2'b00 : 2'b01;
+                select_forwarding = exmem_load ? `FWD_NONE : `FWD_EXMEM_ALU;
             else if (memwb_match)
                 select_forwarding = writeback_source;
         end
@@ -50,9 +52,9 @@ function [31:0] select_data;
     input [31:0] exmem_value, memwb_value, memory_value;
     begin
         case (source)
-            2'b01: select_data = exmem_value;
-            2'b10: select_data = memwb_value;
-            2'b11: select_data = memory_value;
+            `FWD_EXMEM_ALU:  select_data = exmem_value;
+            `FWD_MEMWB_ALU:  select_data = memwb_value;
+            `FWD_MEMWB_LOAD: select_data = memory_value;
             default: select_data = 32'b0;
         endcase
     end

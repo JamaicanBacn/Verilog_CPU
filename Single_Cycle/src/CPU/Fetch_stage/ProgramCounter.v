@@ -1,3 +1,5 @@
+`include "./Macros/ISA/InstructionFields.vh"
+
 module ProgramCounter (
     input wire clk,
     input wire [31:0] Src1,
@@ -11,7 +13,7 @@ always @(posedge clk or posedge reset) begin
     else if (PcWrite)
         PC_output <= Src1;
     else if (!halt)
-        PC_output <= PC_output + 32'd4;
+        PC_output <= PC_output + `RV_INSTRUCTION_BYTES;
 end
 
 endmodule

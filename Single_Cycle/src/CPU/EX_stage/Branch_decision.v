@@ -1,4 +1,5 @@
-`include "./Macros/OpCodes.vh"
+`include "./Macros/ISA/Opcodes.vh"
+`include "./Macros/ISA/InstructionFields.vh"
 
 module Branch_decision_Unit (
     input wire [31:0] instruction_in, instruction_addr, input1, input2,
@@ -20,12 +21,12 @@ always @* begin
             branch_destination = instruction_addr + immediate;
             if (branch_in) begin
                 case (funct3)
-                    3'd0: branch_out = input1 == input2;
-                    3'd1: branch_out = input1 != input2;
-                    3'd4: branch_out = $signed(input1) < $signed(input2);
-                    3'd5: branch_out = $signed(input1) >= $signed(input2);
-                    3'd6: branch_out = input1 < input2;
-                    3'd7: branch_out = input1 >= input2;
+                    `RV_FUNCT3_BEQ:  branch_out = input1 == input2;
+                    `RV_FUNCT3_BNE:  branch_out = input1 != input2;
+                    `RV_FUNCT3_BLT:  branch_out = $signed(input1) < $signed(input2);
+                    `RV_FUNCT3_BGE:  branch_out = $signed(input1) >= $signed(input2);
+                    `RV_FUNCT3_BLTU: branch_out = input1 < input2;
+                    `RV_FUNCT3_BGEU: branch_out = input1 >= input2;
                     default: ;
                 endcase
             end
@@ -35,8 +36,8 @@ always @* begin
             branch_out = branch_in;
         end
         `JALR_opcode: begin
-            if (funct3 == 3'b0) begin
-                branch_destination = (input1 + immediate) & 32'hffff_fffe;
+            if (funct3 == `RV_FUNCT3_JALR) begin
+                branch_destination = (input1 + immediate) & `RV_JALR_TARGET_MASK;
                 branch_out = branch_in;
             end
         end

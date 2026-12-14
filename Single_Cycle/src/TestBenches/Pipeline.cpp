@@ -7,12 +7,13 @@
 namespace {
 template <typename Model>
 void check_controls(Checks& t, Model& stage, unsigned flags, bool bubble) {
+    // A bubble can carry payload bits, but it must never cause side effects.
     const unsigned controls = stage.RegisterWrite_out | stage.MemRead_out << 1 |
                               stage.MemWrite_out << 2 | stage.Branch_out << 3;
     t.equal("side effects", controls, bubble ? 0 : flags, flags);
     t.equal("bubble", stage.bubble_out, bubble, flags);
 }
-}
+} // namespace
 
 void test_ifid(Checks& t, VerilatedContext& context) {
     VIFID_reg dut(&context);
@@ -21,10 +22,13 @@ void test_ifid(Checks& t, VerilatedContext& context) {
     dut.instruction_addr_in = 0xf0000004;
     dut.reset = 1;
     tick(dut);
+
     t.equal("reset instruction", dut.instruction_out, 0);
     t.equal("reset PC", dut.instruction_addr_out, 0);
     t.equal("reset opcode", dut.opcode, 0);
     t.equal("reset bubble", dut.bubble, 1);
+
+    // Latch an instruction, then stall while the inputs change.
     dut.reset = 0;
     tick(dut);
     dut.ifid_write = 0;
@@ -35,6 +39,8 @@ void test_ifid(Checks& t, VerilatedContext& context) {
     t.equal("latched PC holds", dut.instruction_addr_out, 0xf0000004);
     t.equal("latched opcode holds", dut.opcode, 0x6f);
     t.equal("fetched instruction valid", dut.bubble, 0);
+
+    // A flush takes priority over the stall.
     dut.reset = 1;
     tick(dut);
     t.equal("flush overrides hold", dut.bubble, 1);
@@ -53,6 +59,7 @@ void test_idex(Checks& t, VerilatedContext& context) {
     dut.rd_addr_in = 31;
     dut.aluop_in = 17;
     dut.alusrc_in = 2;
+
     auto payload = [&](bool valid) {
         t.equal("instruction", dut.instruction_out, valid ? dut.instruction_in : 0);
         t.equal("PC", dut.instruction_addr_out, valid ? dut.instruction_addr : 0);
@@ -66,6 +73,8 @@ void test_idex(Checks& t, VerilatedContext& context) {
         t.equal("aluop", dut.aluop_out, valid ? dut.aluop_in : 0);
         t.equal("alusrc", dut.alusrc_out, valid ? dut.alusrc_in : 0);
     };
+
+    // Walk every control-bit combination with and without a bubble.
     dut.reset = 0;
     for (unsigned flags = 0; flags < 32; ++flags) {
         dut.RegisterWrite_in = flags & 1;
@@ -77,6 +86,7 @@ void test_idex(Checks& t, VerilatedContext& context) {
         payload(true);
         check_controls(t, dut, flags & 15, dut.bubble_in);
     }
+
     dut.reset = 1;
     dut.bubble_in = 0;
     tick(dut);
@@ -91,6 +101,8 @@ void test_exmem(Checks& t, VerilatedContext& context) {
     dut.Alu_input2_in = 0xfedcba98;
     dut.rd_addr_in = 23;
     dut.reset = 0;
+
+    // Carry the effective address and store data independently of write controls.
     for (unsigned flags = 0; flags < 32; ++flags) {
         dut.RegisterWrite_in = flags & 1;
         dut.MemRead_in = flags >> 1 & 1;
@@ -104,6 +116,7 @@ void test_exmem(Checks& t, VerilatedContext& context) {
         t.equal("writeback register", dut.rd_addr_out, dut.rd_addr_in);
         check_controls(t, dut, flags & 15, dut.bubble_in);
     }
+
     dut.reset = 1;
     dut.bubble_in = 0;
     tick(dut);
@@ -118,6 +131,8 @@ void test_memwb(Checks& t, VerilatedContext& context) {
     dut.Memory_output_in = 0xff00afe0;
     dut.rd_addr_in = 31;
     dut.reset = 0;
+
+    // Preserve both candidate results while suppressing writeback for bubbles.
     for (unsigned flags = 0; flags < 8; ++flags) {
         dut.RegisterWrite_in = flags & 1;
         dut.MemRead_in = flags >> 1 & 1;
@@ -130,6 +145,7 @@ void test_memwb(Checks& t, VerilatedContext& context) {
         t.equal("memory control", dut.MemRead_out, dut.MemRead_in && !dut.bubble_in);
         t.equal("bubble", dut.bubble_out, dut.bubble_in);
     }
+
     dut.reset = 1;
     dut.bubble_in = 0;
     tick(dut);

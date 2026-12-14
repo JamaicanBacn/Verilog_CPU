@@ -1,3 +1,5 @@
+`include "./Macros/Datapath/ExecutionControls.vh"
+
 module DivisionUnit (
     input wire clk, start, reset,
     input wire [31:0] rs1, rs2,
@@ -23,7 +25,7 @@ always @(posedge clk) begin
         result <= 32'b0;
         busy <= 1'b0;
     end else if (busy) begin
-        if (step == 5'd31) begin
+        if (step == `MULDIV_LAST_STEP) begin
             if (select_quotient)
                 result <= negate_quotient ? -next_quotient : next_quotient;
             else

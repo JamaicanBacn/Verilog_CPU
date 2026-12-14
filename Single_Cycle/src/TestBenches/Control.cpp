@@ -6,6 +6,7 @@
 
 void test_branch(Checks& t, VerilatedContext& context) {
     VBranch_decision_Unit dut(&context);
+
     auto check = [&](uint32_t instruction, uint32_t pc, uint32_t a, uint32_t b,
                      bool enabled, bool taken, uint32_t target) {
         dut.instruction_in = instruction;
@@ -17,6 +18,8 @@ void test_branch(Checks& t, VerilatedContext& context) {
         t.equal("branch taken", dut.branch_out, taken, instruction);
         t.equal("branch target", dut.branch_destination, target, instruction);
     };
+
+    // Mix comparison boundaries with extreme offsets and a PC near wraparound.
     for (int offset : {-4096, -2048, -2, 0, 2, 2048, 4094}) {
         for (uint32_t a : {0u, 1u, 0x7fffffffu, 0x80000000u, 0xffffffffu}) {
             for (uint32_t b : {0u, 1u, 0x7fffffffu, 0x80000000u, 0xffffffffu}) {
@@ -32,6 +35,8 @@ void test_branch(Checks& t, VerilatedContext& context) {
             }
         }
     }
+
+    // JAL is PC-relative. JALR uses rs1 and clears bit zero of the target.
     for (bool enabled : {false, true}) {
         check(rv::j(-1048576), 0, 0, 0, enabled, enabled, 0xfff00000u);
         check(rv::j(1048574), 0xffffffffu, 0, 0, enabled, enabled, 1048573);
@@ -43,14 +48,21 @@ void test_branch(Checks& t, VerilatedContext& context) {
 }
 
 namespace {
-struct OperandUse { unsigned opcode; bool rs1, rs2; };
+struct OperandUse {
+    unsigned opcode;
+    bool rs1;
+    bool rs2;
+};
+
+// A register field can overlap an immediate. Only true operands participate
+// in forwarding and load-use hazard detection.
 constexpr OperandUse instructions[] = {
     {rv::op, true, true}, {rv::op_imm, true, false}, {rv::load, true, false},
     {rv::store, true, true}, {rv::branch, true, true}, {rv::jalr, true, false},
     {rv::lui, false, false}, {rv::auipc, false, false}, {rv::jal, false, false},
     {0x73, false, false}, {0x7f, false, false},
 };
-}
+} // namespace
 
 void test_forward(Checks& t, VerilatedContext& context) {
     VForwardingUnit dut(&context);
@@ -59,6 +71,8 @@ void test_forward(Checks& t, VerilatedContext& context) {
     dut.memwb_alu_out = values[2];
     dut.memwb_memory_out = values[3];
     dut.exmem_rs2 = 0xaaaabbbbu;
+
+    // Exercise every combination of producer validity and data availability.
     for (auto instruction : instructions) {
         dut.opcode = instruction.opcode;
         for (unsigned flags = 0; flags < 128; ++flags) {
@@ -75,6 +89,9 @@ void test_forward(Checks& t, VerilatedContext& context) {
                     dut.memwb_rd = wb_rd;
                     dut.idex_rs1 = 1;
                     dut.idex_rs2 = 2;
+
+                    // The younger matching producer wins. A load in EX/MEM
+                    // has no data to forward yet, even if MEM/WB also matches.
                     auto source = [&](bool use, unsigned rs) {
                         if (!use || dut.idex_bubble || !rs) return 0;
                         if (ex_rd == rs && dut.exmem_WriteToRegister && !dut.exmem_bubble)
@@ -83,6 +100,7 @@ void test_forward(Checks& t, VerilatedContext& context) {
                             return dut.MemRead ? 3 : 2;
                         return 0;
                     };
+
                     dut.eval();
                     const unsigned id = (instruction.opcode << 16) | (flags << 4) | ex_rd * 4 + wb_rd;
                     const int rs1 = source(instruction.rs1, dut.idex_rs1);
@@ -95,6 +113,8 @@ void test_forward(Checks& t, VerilatedContext& context) {
             }
         }
     }
+
+    // Writes targeting x0 never create a forwarding dependency.
     dut.opcode = rv::op;
     dut.idex_rs1 = dut.idex_rs2 = dut.exmem_rd = dut.memwb_rd = 0;
     dut.exmem_WriteToRegister = dut.memwb_WriteToRegister = 1;
@@ -107,6 +127,8 @@ void test_forward(Checks& t, VerilatedContext& context) {
 void test_hazard(Checks& t, VerilatedContext& context) {
     VHarzardDetection_Control dut(&context);
     dut.JmpDestination = 0xa9876540u;
+
+    // A taken redirect flushes younger work even when a load-use stall overlaps.
     for (auto instruction : instructions) {
         dut.ifid_opcode = instruction.opcode;
         for (unsigned redirect_op : {rv::branch, rv::jal, rv::jalr, rv::op}) {
@@ -135,6 +157,8 @@ void test_hazard(Checks& t, VerilatedContext& context) {
             }
         }
     }
+
+    // x0 never creates a load-use dependency.
     dut.exmem_opcode = rv::op;
     dut.branch_taken = 0;
     dut.MemRead = 1;
