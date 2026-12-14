@@ -20,6 +20,8 @@ public:
         }
     }
 
+    bool passed() const { return failures_ == 0; }
+
     bool report() const {
         std::cout << (failures_ ? "[FAIL] " : "[PASS] ") << suite_ << " ("
                   << total_ << " checks, " << failures_ << " failures)\n";
@@ -28,7 +30,7 @@ public:
 
 private:
     const char* suite_;
-    unsigned total_ = 0;
+    uint64_t total_ = 0;
     unsigned failures_ = 0;
 };
 
