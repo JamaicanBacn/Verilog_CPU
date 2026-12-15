@@ -78,7 +78,7 @@ obj_dir/md32: Simulator/Runner.cpp Simulator/Image.h TestBenches/CpuBoard.h Test
 	    -I$(MODEL_DIR)/CPU_top $(VERILATOR_INCLUDES) $(LDFLAGS) \
 	    $(filter %.cpp %.a %.o,$^) $(LDLIBS) -o $@
 
-BOARD := $(abspath ../../fpga/tang_nano_20k)
+BOARD := $(abspath ../../FPGA_Projects/Gowin/tang_nano_20k)
 .PHONY: BoardBoot
 BoardBoot:
 	$(MAKE) -C ../../software PROGRAM=board

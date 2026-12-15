@@ -27,7 +27,7 @@ software-test: simulator
 	python3 software/tests/regression.py $(SIM)
 
 
-BOARD := fpga/tang_nano_20k
+BOARD := FPGA_Projects/Gowin/tang_nano_20k
 .PHONY: board-test fpga-image fpga
 board-test:
 	$(MAKE) -C $(CPU) BoardBoot

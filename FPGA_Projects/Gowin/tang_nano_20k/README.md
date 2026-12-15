@@ -4,7 +4,7 @@ The Tcl project targets GW2AR-LV18QN88C8/I7. It uses the 27 MHz oscillator direc
 
 ## Build in Debian WSL
 
-Keep the checkout on a Windows drive. Install the [software dependencies](../../software/README.md) and Gowin EDA on Windows. From the repository root run one of the following.
+Keep the checkout on a Windows drive. Install the [software dependencies](../../../software/README.md) and Gowin EDA on Windows. From the repository root run one of the following.
 
 ```sh
 make board-test                      # Verilator, no Gowin installation needed
@@ -20,7 +20,7 @@ Each build replaces the previous output. Use only a successful build. The bitstr
 ## Board bring-up
 
 1. Connect one Tang Nano 20K by USB. Confirm the device and serial port in Windows. Open its terminal at 115200 baud, 8 data bits, no parity, one stop bit and no flow control.
-2. In Gowin Programmer choose GW2AR-18 and SRAM Program and Verify with the generated file. Alternatively run `./fpga/tang_nano_20k/program.ps1 -Confirm` from PowerShell at the repository root. This loads volatile SRAM. Power cycling restores the previous flash image.
+2. In Gowin Programmer choose GW2AR-18 and SRAM Program and Verify with the generated file. Alternatively run `./FPGA_Projects/Gowin/tang_nano_20k/program.ps1 -Confirm` from PowerShell at the repository root. This loads volatile SRAM. Power cycling restores the previous flash image.
 3. Press KEY1 to reset. With the board diagnostic expect `MD32 SDRAM OK KEY2=0`. Hold KEY2 through another KEY1 reset and expect `MD32 SDRAM OK KEY2=1`. This checks one word per bank, not all 8 MiB. Check the UART message as well as the LEDs.
 4. For the separate Hello World image expect `Hello, World!`. After main returns the CPU stays in the startup loop.
 
@@ -28,7 +28,7 @@ LEDs 0–5 are active low and normally show heartbeat, SDRAM initialized, loader
 
 ## Constraints and measured results
 
-[Pin assignments](pins.cst) follow the [Sipeed schematic](https://dl.sipeed.com/fileList/TANG/Nano_20K/2_Schematic/Tang_Nano_20K_3850_Schematics.pdf#page=2). Gowin binds the fixed SiP SDRAM pads by port name. [Timing constraints](timing.sdc) model the inverted SDRAM clock and the [EM638325 timing table, page 20](../../docs/datasheets/SDRAM/EM638325-rev3.2.pdf). External buttons and RX enter synchronizers. LED and UART outputs have no synchronous external capture clock.
+[Pin assignments](pins.cst) follow the [Sipeed schematic](https://dl.sipeed.com/fileList/TANG/Nano_20K/2_Schematic/Tang_Nano_20K_3850_Schematics.pdf#page=2). Gowin binds the fixed SiP SDRAM pads by port name. [Timing constraints](timing.sdc) model the inverted SDRAM clock and the [EM638325 timing table, page 20](../../../docs/datasheets/SDRAM/EM638325-rev3.2.pdf). External buttons and RX enter synchronizers. LED and UART outputs have no synchronous external capture clock.
 
 | Gowin 1.9.12.03 build | Logic | Registers | Block RAM | Worst setup | Worst hold |
 | --- | ---: | ---: | ---: | ---: | ---: |
