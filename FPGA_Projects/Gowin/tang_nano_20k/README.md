@@ -2,6 +2,12 @@
 
 The Tcl project targets GW2AR-LV18QN88C8/I7. It uses the 27 MHz oscillator directly, a synchronous reset sequencer, the built-in SDRAM pads and the onboard USB serial bridge. The original eight-word CPU_rom_top smoke test remains available separately.
 
+## Open in Gowin IDE
+
+Choose **File > Open Project** and select [build/MD32.gprj](build/MD32.gprj). The project uses [process settings](build/impl/MD32_process_config.json) for BoardTop and SystemVerilog 2017. Both files are tracked. Keep them when cleaning generated outputs.
+
+On a fresh checkout, first run `make fpga-image PROGRAM=board` from the repository root in Debian WSL. This creates the two local ROM inputs, `build/image.vh` and `build/boot.hex`. Regenerate them to change firmware, then rerun synthesis and place-and-route. The IDE and command-line builds share outputs, so run one at a time.
+
 ## Build in Debian WSL
 
 Keep the checkout on a Windows drive. Install the [software dependencies](../../../software/README.md) and Gowin EDA on Windows. From the repository root run one of the following.

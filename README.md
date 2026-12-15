@@ -98,7 +98,7 @@ Set `mtvec` during startup. On trap entry, the CPU saves `MIE` in `MPIE`, clears
 
 ## Tang Nano 20K FPGA
 
-See the [Gowin project and bring-up instructions](FPGA_Projects/Gowin/tang_nano_20k/README.md). From Debian WSL run `make board-test` for the simulated board or `make fpga PROGRAM=board` for the diagnostic bitstream.
+Open [MD32.gprj](FPGA_Projects/Gowin/tang_nano_20k/build/MD32.gprj) in Gowin IDE. See the [Gowin project and bring-up instructions](FPGA_Projects/Gowin/tang_nano_20k/README.md). From Debian WSL run `make board-test` for the simulated board or `make fpga PROGRAM=board` for the diagnostic bitstream.
 
 ## Run bare-metal C
 
