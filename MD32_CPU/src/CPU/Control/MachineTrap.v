@@ -10,7 +10,7 @@ module MachineTrap (
     input wire [31:0] branch_target,
     input wire data_misaligned, data_error, data_store,
     input wire [31:0] data_address,
-    output wire valid, writeback, redirect,
+    output wire valid, writeback, redirect, retired,
     output wire [31:0] redirect_pc,
     output reg [31:0] csr_rdata
 );
@@ -148,7 +148,7 @@ always @(posedge clk) begin
     end else begin
         if (!inhibit_cycle)
             mcycle <= mcycle + 64'd1;
-        if (!inhibit_instret && (retire || (execute && !trap)))
+        if (!inhibit_instret && retired)
             minstret <= minstret + 64'd1;
 
         if (trap) begin
@@ -185,5 +185,8 @@ always @(posedge clk) begin
         end
     end
 end
+
+// The activity indicator follows retirement even when the counter is inhibited.
+assign retired = retire || (execute && !trap);
 
 endmodule

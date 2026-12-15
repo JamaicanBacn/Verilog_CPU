@@ -6,4 +6,6 @@
 #define UART_BASE 0x10000000u
 #endif
 
+#define GPIO_BASE (UART_BASE + 0x1000u)
+
 #endif

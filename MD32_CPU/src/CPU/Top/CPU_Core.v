@@ -11,7 +11,7 @@ module CPU_Core #(
     /* verilator lint_off SYNCASYNCNET */
     input wire reset,
     /* verilator lint_on SYNCASYNCNET */
-    output wire fault,
+    output wire fault, retired,
 
     output wire i_req_valid,
     output wire [31:0] i_req_addr,
@@ -97,7 +97,7 @@ DecodeTop decode_stage (
 );
 
 MachineTrap machine (
-    .clk(sys_clk), .reset(reset), .execute(execute_system), .retire(retire),
+    .clk(sys_clk), .reset(reset), .execute(execute_system), .retire(retire), .retired(retired),
     // The PC stays on this instruction from fetch through retirement.
     .instruction(instruction), .instruction_pc(pc), .rs1_value(decode_a),
     .fetch_error(state == FETCH_RESPONSE && i_rsp_valid && i_rsp_error),

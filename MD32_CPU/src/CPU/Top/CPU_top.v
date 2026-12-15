@@ -26,7 +26,9 @@ module CPU_top #(
     output wire [1:0] O_sdram_ba,
     output wire [3:0] O_sdram_dqm,
     input wire uart_rx,
-    output wire uart_tx
+    output wire uart_tx, retired,
+    input wire [5:0] gpio_in,
+    output wire [5:0] gpio_out, gpio_dir
 );
 
 wire i_req_valid;
@@ -43,7 +45,7 @@ wire [31:0] d_rsp_rdata;
 wire d_rsp_ready;
 wire core_fault;
 CPU_Core #(.RESET_VECTOR(RAM_BASE)) core (
-    .sys_clk(sys_clk), .reset(reset), .fault(core_fault),
+    .sys_clk(sys_clk), .reset(reset), .fault(core_fault), .retired(retired),
     .i_req_valid(i_req_valid),
     .i_req_addr(i_req_addr),
     .i_req_ready(i_req_ready), .i_rsp_valid(i_rsp_valid), .i_rsp_error(i_rsp_error),
@@ -72,7 +74,7 @@ wire io_rsp_ready;
 
 // The host uploads at SDRAM offset zero. The first CPU fetch at RAM_BASE
 // maps to that same word and waits for the loader to release the RAM port.
-SystemBus #(.RAM_BASE(RAM_BASE), .IO_BASE(UART_BASE)) bus (
+SystemBus #(.RAM_BASE(RAM_BASE), .IO_BASE(UART_BASE), .IO_BYTES(32'h100c)) bus (
     .clk(sys_clk), .reset(reset),
     .i_req_valid(i_req_valid),
     .i_req_addr(i_req_addr),
@@ -107,12 +109,30 @@ SystemBus #(.RAM_BASE(RAM_BASE), .IO_BASE(UART_BASE)) bus (
     .io_rsp_ready(io_rsp_ready)
 );
 
+// Only one target can hold a response. Select by response valid, since
+// the request address may already have changed. UART rejects gap offsets.
+wire gpio_select = io_req_addr >= 32'h1000;
+wire uart_ready, uart_valid, uart_error, gpio_ready, gpio_valid, gpio_error;
+wire [31:0] uart_data, gpio_data;
+assign io_req_ready = gpio_select ? gpio_ready : uart_ready;
+assign io_rsp_valid = uart_valid || gpio_valid;
+assign io_rsp_error = gpio_valid ? gpio_error : uart_error;
+assign io_rsp_rdata = gpio_valid ? gpio_data : uart_data;
+
+Gpio gpio (
+    .clk(sys_clk), .reset(reset), .pins(gpio_in), .value(gpio_out), .direction(gpio_dir),
+    .req_valid(io_req_valid && gpio_select), .req_write(io_req_write), .req_ready(gpio_ready),
+    .req_addr(io_req_addr - 32'h1000), .req_wdata(io_req_wdata), .req_wstrb(io_req_wstrb),
+    .rsp_valid(gpio_valid), .rsp_ready(io_rsp_ready),
+    .rsp_error(gpio_error), .rsp_rdata(gpio_data)
+);
+
 Uart #(.FREQ_HZ(FREQ_HZ), .BAUD(UART_BAUD)) serial (
     .clk(sys_clk), .reset(reset), .rx(uart_rx), .tx(uart_tx),
-    .req_valid(io_req_valid), .req_write(io_req_write), .req_ready(io_req_ready),
+    .req_valid(io_req_valid && !gpio_select), .req_write(io_req_write), .req_ready(uart_ready),
     .req_addr(io_req_addr), .req_wdata(io_req_wdata), .req_wstrb(io_req_wstrb),
-    .rsp_valid(io_rsp_valid), .rsp_ready(io_rsp_ready),
-    .rsp_error(io_rsp_error), .rsp_rdata(io_rsp_rdata)
+    .rsp_valid(uart_valid), .rsp_ready(io_rsp_ready),
+    .rsp_error(uart_error), .rsp_rdata(uart_data)
 );
 
 wire boot_fault;

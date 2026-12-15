@@ -26,6 +26,7 @@ BootRom loader (
 
 CPU_top #(.FREQ_HZ(FREQ_HZ)) cpu (
     .sys_clk(sys_clk), .reset(reset), .fault(fault),
+    .retired(), .gpio_in(6'b0), .gpio_out(), .gpio_dir(),
     .uart_rx(uart_rx), .uart_tx(uart_tx),
     .boot_valid(boot_valid), .boot_data(boot_data),
     .boot_ready(boot_ready), .boot_start(boot_start),
