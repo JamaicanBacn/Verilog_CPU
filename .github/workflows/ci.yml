@@ -48,3 +48,6 @@ jobs:
 
       - name: Compile C, boot ELF and binary images, and check UART and exit codes
         run: make -j4 software-test
+
+      - name: Boot the FPGA ROM twice and verify SDRAM, GPIO and serial pins
+        run: make -j4 board-test

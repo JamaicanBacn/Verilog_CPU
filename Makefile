@@ -20,8 +20,21 @@ software:
 
 test:
 	$(MAKE) -C $(CPU) lint test
-	$(MAKE) software-test
+	$(MAKE) software-test board-test
 
 .PHONY: software-test
 software-test: simulator
 	python3 software/tests/regression.py $(SIM)
+
+
+BOARD := fpga/tang_nano_20k
+.PHONY: board-test fpga-image fpga
+board-test:
+	$(MAKE) -C $(CPU) BoardBoot
+
+fpga-image:
+	$(MAKE) -C software PROGRAM=$(PROGRAM)
+	python3 $(BOARD)/image.py software/build/$(PROGRAM).bin $(BOARD)/build
+
+fpga: fpga-image
+	python3 $(BOARD)/build.py

@@ -44,7 +44,7 @@ The headers under `MD32_CPU/src/Macros` group constants by the hardware that use
 | [`Platform`](MD32_CPU/src/Macros/Platform) | The Tang Nano 20K clock, shared memory-port byte lanes, and EM638325 SDRAM commands, geometry, and timings. |
 | [`Boot`](MD32_CPU/src/Macros/Boot) | The SDRAM smoke-test program words used by `BootRom`, with the assembly instruction beside each word. |
 
-## System bus and UART
+## System bus, UART and GPIO
 
 [`SystemBus`](MD32_CPU/src/CPU/Memory/SystemBus.sv) accepts one transaction at a time. On contention it alternates between instruction and data requests. Hold each request and its byte address, data and write strobes stable until `valid && ready` on a rising edge. Targets return a separate response starting no earlier than the following cycle and hold it until accepted. Reset cancels pending transfers on both sides.
 
@@ -53,8 +53,11 @@ The headers under `MD32_CPU/src/Macros` group constants by the hardware that use
 | `0x00000000–0x007FFFFF` | 8 MiB SDRAM, executable |
 | `0x10000000` | UART DATA, read or write the low byte |
 | `0x10000004` | UART STATUS, read only |
+| `0x10001000` | GPIO output, low six bits |
+| `0x10001004` | GPIO synchronized inputs, read only |
+| `0x10001008` | GPIO direction, one selects software LED control |
 
-`CPU_top` parameters `RAM_BASE` and `UART_BASE` relocate the windows. Keep them word aligned and disjoint. The first fetch uses `RAM_BASE` and the loader always writes local SDRAM offset zero. Link uploaded programs for the selected base. The built-in ROM smoke test uses the default map. Unmapped accesses and fetches from the UART raise access faults.
+`CPU_top` parameters `RAM_BASE` and `UART_BASE` relocate the windows. GPIO follows UART at offset `0x1000`. Keep the RAM and peripheral windows word aligned and disjoint. The first fetch uses `RAM_BASE` and the loader always writes local SDRAM offset zero. Link uploaded programs for the selected base. The built-in ROM smoke test uses the default map. Unmapped accesses and fetches from the UART raise access faults.
 
 [`Uart`](MD32_CPU/src/CPU/Peripherals/Uart.sv) uses 8N1, least significant bit first. The divisor rounds to the nearest clock count (234 at 27 MHz and the default `UART_BAUD` of 115200). Connect `uart_tx` and `uart_rx` at the board wrapper and tie unused RX high.
 
@@ -92,6 +95,10 @@ The `O_sdram_*` and `IO_sdram_dq` ports connect to the SDRAM device. A board des
 | `mcountinhibit` | `0x320` | Lets machine-mode software stop the cycle and retirement counters independently. |
 
 Set `mtvec` during startup. On trap entry, the CPU saves `MIE` in `MPIE`, clears `MIE`, and jumps to the handler. The handler can inspect `mcause`, `mepc`, and `mtval` before choosing where to resume. To continue after an `ECALL`, advance `mepc` by four and execute `MRET`. That restores `MIE` from `MPIE` and resumes at `mepc`.
+
+## Tang Nano 20K FPGA
+
+See the [Gowin project and bring-up instructions](fpga/tang_nano_20k/README.md). From Debian WSL run `make board-test` for the simulated board or `make fpga PROGRAM=board` for the diagnostic bitstream.
 
 ## Run bare-metal C
 
@@ -156,6 +163,8 @@ make -C MD32_CPU/src -j4 MachineTrap
 | `CPU_top` | Host boot handshake and SDRAM handoff, all load and store sizes, SDRAM row crossing, `FENCE`, and execution of rewritten code after `FENCE.I`. |
 | `CPU_rom_top` | Boot from reset without a host upload and a fresh SDRAM write of `42` to `0x104` on both boots. |
 | `MachineTrap` | Precise exceptions and `MRET` recovery, all CSR instruction forms, read-only CSR protection, and cycle and retirement counters. |
+| `Gpio` | Input synchronization, output and direction registers, reset, byte enables, invalid writes and held responses. |
+| `BoardBoot` | ROM conversion and limits, booting compiled C twice, SDRAM banks, GPIO, reset, diagnostic LEDs and UART frames. |
 | `Uart` | 8N1 transmit and receive timing, register access, stalls, overrun and framing errors. |
 | `UartBoot` | Host boot through SDRAM, CPU status read and byte store, and the resulting serial frame on TX. |
 | `software-test` (repository root) | GCC-built ELF and binary programs on CPU_top, serial output, startup, counters, exit codes, timeout and invalid images. |

@@ -24,6 +24,7 @@ void test_cpu_top(Checks&, VerilatedContext&);
 void test_cpu_rom_top(Checks&, VerilatedContext&);
 void test_machine_trap(Checks&, VerilatedContext&);
 
+void test_gpio(Checks&, VerilatedContext&);
 void test_bus(Checks&, VerilatedContext&);
 
 void test_uart_boot(Checks&, VerilatedContext&);
@@ -62,6 +63,7 @@ int main(int argc, char** argv) {
         {"CPU_top", test_cpu_top},
         {"CPU_rom_top", test_cpu_rom_top},
         {"MachineTrap", test_machine_trap},
+        {"Gpio", test_gpio},
         {"SystemBus", test_bus},
         {"Uart", test_uart},
         {"UartBoot", test_uart_boot},

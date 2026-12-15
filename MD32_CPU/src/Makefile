@@ -10,7 +10,7 @@ LINT_FLAGS := -Wall -Wno-DECLFILENAME -Wno-UNUSEDSIGNAL -Wno-PINCONNECTEMPTY
 MODELS := ProgramCounter BTB InstructionDecoder DecodeTop RegFile ImmGen \
           Basic_ALU ALU_top ALU_control Imm_gen MultiplicationUnit DivisionUnit \
           Branch_decision_Unit ForwardingUnit HarzardDetection_Control \
-          IFID_reg IDEX_reg EXMEM_reg MEMWB_reg Memory_Controller SDRAM Uart SystemBus CPU_Core CPU_top CPU_rom_top
+          IFID_reg IDEX_reg EXMEM_reg MEMWB_reg Memory_Controller SDRAM Gpio Uart SystemBus CPU_Core CPU_top CPU_rom_top
 MODEL_FLAGS_SystemBus := "-GRAM_BASE=32'h80000000"
 MODEL_FLAGS_Uart := -GFREQ_HZ=921600
 # Preserve the real bidirectional pads and expose the drive value and enable to C++.
@@ -26,7 +26,7 @@ VERILATOR_INCLUDES := -isystem "$(VERILATOR_ROOT)/include" \
 SUITES := ProgramCounter BTB InstructionDecoder DecodeTop RegFile ImmGen Basic_ALU \
           ALU_top MultiplicationUnit DivisionUnit Branch_decision_Unit ForwardingUnit \
           HarzardDetection_Control IFID_reg IDEX_reg EXMEM_reg MEMWB_reg \
-          Memory_Controller Integration CPU_top CPU_rom_top MachineTrap Uart UartBoot SystemBus
+          Memory_Controller Integration CPU_top CPU_rom_top MachineTrap Uart UartBoot SystemBus Gpio
 
 .PHONY: all build test clean lint $(SUITES) $(addprefix lint-,$(MODELS))
 all: test
@@ -77,3 +77,16 @@ obj_dir/md32: Simulator/Runner.cpp Simulator/Image.h TestBenches/CpuBoard.h Test
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -std=c++17 -pthread -ITestBenches \
 	    -I$(MODEL_DIR)/CPU_top $(VERILATOR_INCLUDES) $(LDFLAGS) \
 	    $(filter %.cpp %.a %.o,$^) $(LDLIBS) -o $@
+
+BOARD := $(abspath ../../fpga/tang_nano_20k)
+.PHONY: BoardBoot
+BoardBoot:
+	$(MAKE) -C ../../software PROGRAM=board
+	python3 -B $(BOARD)/test_image.py
+	python3 $(BOARD)/image.py ../../software/build/board.bin $(BOARD)/build/test
+	mkdir -p obj_dir/board
+	$(VERILATOR) $(LINT_FLAGS) --pins-inout-enables --cc --exe --build \
+	    --top-module BoardTop --Mdir obj_dir/board -I$(BOARD)/build/test \
+	    -CFLAGS "-I$(abspath TestBenches) -std=c++17" $(RTL) \
+	    $(BOARD)/BoardTop.sv $(BOARD)/ImageRom.sv $(BOARD)/BoardTest.cpp
+	cd $(BOARD)/build/test && $(abspath obj_dir/board/VBoardTop)
