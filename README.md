@@ -66,7 +66,7 @@ and Verilated MD32 with 8 MiB of memory at zero. It checks that 6 × 7
 survives an `mscratch` round trip, executes `fence.i` and reports status
 through Spike's `tohost` and MD32's exit word. The script also checks
 Spike's commit log for x7 = 42. This is a setup check. Comparing each
-instruction still requires an RVFI trace from MD32 and a comparator.
+instruction still requires a comparator that consumes the MD32 RVFI trace.
 
 ## RTL top modules
 
@@ -204,6 +204,22 @@ then `make -j4 architecture-test` after RTL changes. From PowerShell prefix
 each command with `wsl -d Debian --`. See [architecture verification](verification/architecture/README.md)
 for the tool versions, test flow and limits. This suite runs separately from `make test`.
 
+### Phase 3 milestone 2 — RVFI monitor
+
+Run `make -C MD32_CPU/src -j4 RVFI` for the [monitor and CPU tests](MD32_CPU/src/TestBenches/RVFI.cpp).
+The normal RTL regression also runs this suite. The Makefile enables
+`MD32_RVFI` on the standalone Verilator CPU_Core model only. The board
+models and FPGA build keep their original interfaces.
+
+Sample [the monitor](MD32_CPU/src/Verification/RVFI_Monitor.v) after the rising
+edge when `rvfi_valid` is high. Each successful instruction or synchronous
+trap gets one order number, starting at zero. A fetch fault reports the
+faulting PC and a zero instruction word. The first handler record sets
+`rvfi_intr`. Memory addresses use the aligned word base and byte masks
+select the active lanes. Failed accesses report a trap with zero masks.
+The monitor assumes a single instruction in flight and one outstanding
+data request. It does not implement optional CSR or bus-fault trace channels.
+
 ### Individual suites
 
 Replace `MachineTrap` with any Make target in the table. From PowerShell, prefix the command with `wsl -d Debian --`.
@@ -238,6 +254,7 @@ make -C MD32_CPU/src -j4 MachineTrap
 | `CPU_top` | Host boot handshake and SDRAM handoff, all load and store sizes, SDRAM row crossing, `FENCE`, and execution of rewritten code after `FENCE.I`. |
 | `CPU_rom_top` | Boot from reset without a host upload and a fresh SDRAM write of `42` to `0x104` on both boots. |
 | `MachineTrap` | Precise exceptions and `MRET` recovery, all CSR instruction forms, read-only CSR protection, and cycle and retirement counters. |
+| `RVFI` | Checks the standalone monitor and traced CPU_Core for instruction order, register effects, control flow, memory stalls, byte lanes and exceptions. |
 | `Gpio` | Input synchronization, output and direction registers, reset, byte enables, invalid writes and held responses. |
 | `BoardBoot` | ROM conversion and limits, booting compiled C twice, SDRAM banks, GPIO, reset, diagnostic LEDs and UART frames. |
 | `Uart` | 8N1 transmit and receive timing, register access, stalls, overrun and framing errors. |

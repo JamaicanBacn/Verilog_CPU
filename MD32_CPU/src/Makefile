@@ -3,6 +3,7 @@ MODEL_DIR := obj_dir/models
 REGRESSION := obj_dir/regression
 VERILATOR_ROOT := $(shell $(VERILATOR) --getenv VERILATOR_ROOT)
 RTL := $(sort $(wildcard CPU/*.v CPU/*.sv CPU/*/*.v CPU/*/*.sv))
+RVFI_SOURCE := Verification/RVFI_Monitor.v
 RTL_HEADERS := $(sort $(wildcard Macros/*.vh Macros/*/*.vh))
 # The repository groups related modules in shared files and keeps some legacy ports.
 LINT_FLAGS := -Wall -Wno-DECLFILENAME -Wno-UNUSEDSIGNAL -Wno-PINCONNECTEMPTY
@@ -11,6 +12,10 @@ MODELS := ProgramCounter BTB InstructionDecoder DecodeTop RegFile ImmGen \
           Basic_ALU ALU_top ALU_control Imm_gen MultiplicationUnit DivisionUnit \
           Branch_decision_Unit ForwardingUnit HarzardDetection_Control \
           IFID_reg IDEX_reg EXMEM_reg MEMWB_reg Memory_Controller SDRAM Gpio Uart SystemBus CPU_Core CPU_top CPU_rom_top
+MODELS += RVFI_Monitor
+# Only the standalone CPU model exposes trace pins. Board models keep their usual ports.
+TRACE_CPU_Core := -DMD32_RVFI $(RVFI_SOURCE)
+TRACE_RVFI_Monitor := $(RVFI_SOURCE)
 MODEL_FLAGS_SystemBus := "-GRAM_BASE=32'h80000000"
 MODEL_FLAGS_Uart := -GFREQ_HZ=921600
 # Preserve the real bidirectional pads and expose the drive value and enable to C++.
@@ -26,7 +31,7 @@ VERILATOR_INCLUDES := -isystem "$(VERILATOR_ROOT)/include" \
 SUITES := ProgramCounter BTB InstructionDecoder DecodeTop RegFile ImmGen Basic_ALU \
           ALU_top MultiplicationUnit DivisionUnit Branch_decision_Unit ForwardingUnit \
           HarzardDetection_Control IFID_reg IDEX_reg EXMEM_reg MEMWB_reg \
-          Memory_Controller Integration CPU_top CPU_rom_top MachineTrap Uart UartBoot SystemBus Gpio
+          Memory_Controller Integration CPU_top CPU_rom_top MachineTrap Uart UartBoot SystemBus Gpio RVFI
 
 .PHONY: all build test clean lint $(SUITES) $(addprefix lint-,$(MODELS))
 all: test
@@ -41,13 +46,13 @@ $(SUITES): $(REGRESSION)
 lint: $(addprefix lint-,$(MODELS))
 
 define model_rules
-$(MODEL_DIR)/$(1)/V$(1)__ALL.a: $(RTL) $(RTL_HEADERS) Makefile
+$(MODEL_DIR)/$(1)/V$(1)__ALL.a: $(RTL) $(RTL_HEADERS) $(filter %.v,$(TRACE_$(1))) Makefile
 	@mkdir -p $(MODEL_DIR)/$(1)
-	$(VERILATOR) $(LINT_FLAGS) $(MODEL_FLAGS_$(1)) --cc --top-module $(1) --Mdir $(MODEL_DIR)/$(1) $(RTL)
+	$(VERILATOR) $(LINT_FLAGS) $(MODEL_FLAGS_$(1)) $(TRACE_$(1)) --cc --top-module $(1) --Mdir $(MODEL_DIR)/$(1) $(RTL)
 	+$(MAKE) -s -C $(MODEL_DIR)/$(1) -f V$(1).mk V$(1)__ALL.a
 
 lint-$(1):
-	$(VERILATOR) --lint-only $(LINT_FLAGS) --top-module $(1) $(RTL)
+	$(VERILATOR) --lint-only $(LINT_FLAGS) $(TRACE_$(1)) --top-module $(1) $(RTL)
 endef
 $(foreach m,$(MODELS),$(eval $(call model_rules,$(m))))
 
