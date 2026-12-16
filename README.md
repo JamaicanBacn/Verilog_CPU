@@ -65,8 +65,8 @@ upgraded `liblzma5`. APT resolves these dependencies for your Debian release.
 and Verilated MD32 with 8 MiB of memory at zero. It checks that 6 × 7
 survives an `mscratch` round trip, executes `fence.i` and reports status
 through Spike's `tohost` and MD32's exit word. The script also checks
-Spike's commit log for x7 = 42. This is a setup check. Comparing each
-instruction still requires a comparator that consumes the MD32 RVFI trace.
+Spike's commit log for x7 = 42. For instruction-by-instruction checks, use
+[the differential runner](#differential-testing-with-spike).
 
 ## RTL top modules
 
@@ -225,6 +225,36 @@ select the active lanes. Failed accesses report a trap with zero masks.
 The monitor assumes a single instruction in flight and one outstanding
 data request. It does not implement optional CSR or bus-fault trace channels.
 
+### Differential testing with Spike
+
+Run these from the repository root in Debian after `make spike-setup`.
+
+```sh
+make -j4 differential-test
+make differential IMAGE=software/build/fibonacci.elf MAX_CYCLES=1000000
+# Requires make architecture-setup as well
+make -j4 differential-architecture-test
+```
+
+The [runner](verification/differential/src/Runner.cpp) loads a zero-based ELF
+or flat binary into two independent 8 MiB RAMs. It clocks the Verilated
+CPU_Core and steps [Spike](verification/differential/src/SpikeReference.cpp)
+once for each valid RVFI record. The [comparator](verification/differential/src/Comparator.cpp)
+checks the instruction, PC transition, source values, register write, trap
+flags, privilege, memory address, masks and active data bytes. A mismatch
+prints the field, both values and up to 16 preceding instructions.
+
+The runner models single-cycle bus responses and an always-ready transmit
+UART. Run `make test` for board, GPIO and SDRAM timing checks. Machine
+cycle reads include elapsed RTL clocks. CSR effects are observable through
+register reads and control flow. Internal CSR state is not compared directly.
+The Spike adapter uses the commit log format pinned by `make spike-setup`.
+
+A full-word write to `0x007ffffc` ends execution after the store matches.
+The host returns 0 for guest success, 1 for nonzero guest status, 124 for
+timeout and 125 for mismatches or runner errors. Both differential suites
+run separately from `make test`.
+
 ### Individual suites
 
 Replace `MachineTrap` with any Make target in the table. From PowerShell, prefix the command with `wsl -d Debian --`.
@@ -235,6 +265,9 @@ make -C MD32_CPU/src -j4 MachineTrap
 
 | Make target | What it checks |
 | --- | --- |
+| `differential` (repository root) | Builds the Spike comparator. Supply `IMAGE=path/to/file.elf` or a flat `.bin` to run one program. |
+| `differential-test` (repository root) | Checks mismatch detection and compares C programs, directed traps and seeded instructions against Spike one RVFI record at a time. |
+| `differential-architecture-test` (repository root) | Runs all 54 configured ACT4 programs with simultaneous MD32 and Spike comparison. |
 | `spike-test` (repository root) | Runs one shared RV32 ELF on Spike and MD32, verifies Spike commit logging and checks both exit statuses. |
 | `architecture-test` (repository root) | Runs MachineTrap and 54 Sail-checked ACT4 programs on the Verilated MD32 SoC for RV32I, M, Zicsr and Zifencei. |
 | `ProgramCounter` | Sequential stepping, halt, redirects, reset priority, and address wraparound. |

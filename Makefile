@@ -19,6 +19,25 @@ spike-setup:
 spike-test: simulator
 	bash verification/spike/check.sh "$(SIM)"
 
+# Keep the native Spike dependency out of the normal FPGA and RTL builds.
+DIFF := $(CPU)/obj_dir/differential
+DIFF_BUILD := -C $(CPU) -f Makefile -f ../../verification/differential/Makefile
+.PHONY: differential differential-test differential-architecture-test
+differential:
+	$(MAKE) $(DIFF_BUILD) obj_dir/differential
+ifdef IMAGE
+	$(DIFF) "$(IMAGE)" "$(MAX_CYCLES)"
+endif
+
+differential-test:
+	$(MAKE) $(DIFF_BUILD) obj_dir/differential obj_dir/comparator-test
+	$(CPU)/obj_dir/comparator-test
+	python3 verification/differential/regression.py $(DIFF)
+
+differential-architecture-test:
+	$(MAKE) $(DIFF_BUILD) obj_dir/differential
+	python3 verification/architecture/run.py $(DIFF) $(MAX_CYCLES)
+
 .PHONY: run simulator software test
 run: simulator
 ifndef IMAGE
