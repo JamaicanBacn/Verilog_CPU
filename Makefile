@@ -12,6 +12,13 @@ architecture-test: simulator
 	$(MAKE) -C $(CPU) MachineTrap
 	python3 verification/architecture/run.py $(SIM) $(MAX_CYCLES)
 
+.PHONY: spike-setup spike-test
+spike-setup:
+	bash verification/spike/setup.sh
+
+spike-test: simulator
+	bash verification/spike/check.sh "$(SIM)"
+
 .PHONY: run simulator software test
 run: simulator
 ifndef IMAGE

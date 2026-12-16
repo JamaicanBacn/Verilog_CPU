@@ -4,6 +4,70 @@ This repository contains a 32-bit, little-endian RISC-V core and a controller fo
 
 [Follow the boot and trap logic line by line](docs/MD32-walkthrough.md) or inspect the [physical 8 MiB SDRAM test and captured results](FPGA_Projects/Gowin/tang_nano_20k/SDRAM-test.md).
 
+## Packages and setup for Debian WSL
+
+Use Debian 13 x86-64. Run the package commands as root and the Make
+commands as your regular Debian user from the repository root. To open a
+root shell without a Debian password, run `wsl -d Debian -u root` in
+PowerShell. Run `exit` when the package installation finishes.
+
+```sh
+apt-get update
+apt-get install -y --no-install-recommends ca-certificates git gettext-base \
+    build-essential make g++ pkg-config python3 verilator \
+    gcc-riscv64-unknown-elf binutils-riscv64-unknown-elf \
+    device-tree-compiler libboost-regex-dev libboost-system-dev
+```
+
+| Packages | Purpose |
+| --- | --- |
+| `ca-certificates`, `git`, `gettext-base` | HTTPS downloads, pinned source checkouts and Git submodule support |
+| `build-essential`, `make`, `g++`, `pkg-config`, `python3`, `verilator` | Native build tools, simulator generation and test scripts |
+| `gcc-riscv64-unknown-elf`, `binutils-riscv64-unknown-elf` | Assemble, link and inspect RV32 bare-metal programs using the ILP32 ABI |
+| `device-tree-compiler`, `libboost-regex-dev`, `libboost-system-dev` | Spike build dependencies |
+
+### Reference models and downloaded tools
+
+```sh
+make architecture-setup
+make spike-setup
+make -j4 spike-test
+make -j4 architecture-test
+```
+
+The two setup targets download into `~/.local/share/md32`. The first
+Spike build compiles many instruction handlers, including extensions MD32
+does not implement. Set `JOBS=8 make spike-setup` to use eight build jobs.
+
+| Setup target | Installed components |
+| --- | --- |
+| [architecture-setup](verification/architecture/setup.py) | ACT4 revision `718c33f2`, uv 0.13.16, Sail RISC-V 0.17.1, xPack RISC-V GCC 15.2.0-1 and the [locked ACT Python environment](https://github.com/riscv/riscv-arch-test/blob/718c33f2b536fd35c3b4096c294e84c96cad48d0/uv.lock) |
+| [spike-setup](verification/spike/setup.sh) | Spike revision `129eaa19` with Berkeley SoftFloat 3 revision `afdc157e`, native libraries and headers. Run `~/.local/share/md32/spike/bin/spike --help` directly. |
+
+The ACT environment contains `act`, `annotated-doc`, `annotated-types`,
+`attrs`, `covergroupgen`, `ctpgen`, `jsonschema`, `jsonschema-specifications`,
+`markdown-it-py`, `mdurl`, `nodeenv`, `pydantic`, `pydantic_core`,
+`Pygments`, `pyjson5`, `pyright`, `referencing`, `rich`, `riscv-udb`,
+`rpds-py`, `ruamel.yaml`, `ruff`, `shellingham`, `testgen`, `typer`,
+`typing-inspection`, `typing_extensions` and `z3-solver`. The setup
+target installs these automatically with uv.
+
+On the original Debian 13.5 installation, APT also installed `bzip2`,
+`dpkg-dev`, `icu-devtools`, `libboost-regex1.83-dev`, `libboost-regex1.83.0`,
+`libboost-system1.83-dev`, `libboost-system1.83.0`, `libboost1.83-dev`,
+`libdpkg-perl`, `libfdt1`, `libicu-dev`, `libicu76`, `libpkgconf3`,
+`libyaml-0-2`, `patch`, `pkgconf`, `pkgconf-bin` and `xz-utils`, and
+upgraded `liblzma5`. APT resolves these dependencies for your Debian release.
+
+### What the Spike check proves
+
+[The smoke program](verification/spike/smoke.S) runs the same ELF on Spike
+and Verilated MD32 with 8 MiB of memory at zero. It checks that 6 × 7
+survives an `mscratch` round trip, executes `fence.i` and reports status
+through Spike's `tohost` and MD32's exit word. The script also checks
+Spike's commit log for x7 = 42. This is a setup check. Comparing each
+instruction still requires an RVFI trace from MD32 and a comparator.
+
 ## RTL top modules
 
 The synthesizable entry points and integration wrappers live under [`MD32_CPU/src/CPU/Top`](MD32_CPU/src/CPU/Top).
@@ -150,6 +214,7 @@ make -C MD32_CPU/src -j4 MachineTrap
 
 | Make target | What it checks |
 | --- | --- |
+| `spike-test` (repository root) | Runs one shared RV32 ELF on Spike and MD32, verifies Spike commit logging and checks both exit statuses. |
 | `architecture-test` (repository root) | Runs MachineTrap and 54 Sail-checked ACT4 programs on the Verilated MD32 SoC for RV32I, M, Zicsr and Zifencei. |
 | `ProgramCounter` | Sequential stepping, halt, redirects, reset priority, and address wraparound. |
 | `BTB` | Branch target hits and misses, tag collisions, updates, invalidation, and reset. |
