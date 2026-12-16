@@ -51,3 +51,27 @@ jobs:
 
       - name: Boot the FPGA ROM twice and verify SDRAM, GPIO and serial pins
         run: make -j4 board-test
+
+  differential:
+    name: MD32 RVFI against Spike
+    runs-on: ubuntu-24.04
+    container: debian:13
+    timeout-minutes: 45
+    steps:
+      - name: Install Spike and Verilator build dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git gettext-base \
+            build-essential pkg-config python3 verilator device-tree-compiler \
+            libboost-regex-dev libboost-system-dev gcc-riscv64-unknown-elf binutils-riscv64-unknown-elf
+
+      - name: Check out the repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Build the pinned reference model
+        run: make spike-setup
+
+      - name: Check RVFI against Spike and exercise mismatch detection
+        run: make -j4 differential-test

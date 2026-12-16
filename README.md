@@ -253,7 +253,8 @@ The Spike adapter uses the commit log format pinned by `make spike-setup`.
 A full-word write to `0x007ffffc` ends execution after the store matches.
 The host returns 0 for guest success, 1 for nonzero guest status, 124 for
 timeout and 125 for mismatches or runner errors. Both differential suites
-run separately from `make test`.
+run separately from `make test`. CI runs `differential-test` on pushes
+and pull requests. The ACT4 comparison remains a separate local target.
 
 ### Individual suites
 
