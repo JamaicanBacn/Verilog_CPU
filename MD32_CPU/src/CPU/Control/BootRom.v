@@ -24,7 +24,9 @@ always @(posedge clk) begin
         word_index <= word_index + 4'd1;
 end
 
+
 // SDRAM smoke test. Read back 42 at 0x100 before publishing it at 0x104.
+// Just takes the first 8 words of the program, which is enough to verify that the SDRAM is working.
 always @* begin
     case (word_index)
         4'd0: boot_data = `SDRAM_SMOKE_SET_ADDRESS;
