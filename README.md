@@ -266,6 +266,11 @@ make -C MD32_CPU/src -j4 MachineTrap
 
 | Make target | What it checks |
 | --- | --- |
+| `random-test` (repository root) | Compares generated RV32 programs with Spike under seeded request and response stalls. |
+| `coverage` (repository root) | Runs a fresh randomized sample and checks functional coverage from matching RVFI records. |
+| `replay-test` (repository root) | Forces two identical timeouts, checks the saved failure files and compares fast and delayed bus runs. |
+| `stress-test` (repository root) | Requires 100 distinct seeds, at least one million matching records and every required coverage bin. |
+| `test-all` (repository root) | Runs lint, RTL, software, board simulation, Spike, both ACT4 runners and randomized verification including stress. |
 | `differential` (repository root) | Builds the Spike comparator. Supply `IMAGE=path/to/file.elf` or a flat `.bin` to run one program. |
 | `differential-test` (repository root) | Checks mismatch detection and compares C programs, directed traps and seeded instructions against Spike one RVFI record at a time. |
 | `differential-architecture-test` (repository root) | Runs all 54 configured ACT4 programs with simultaneous MD32 and Spike comparison. |

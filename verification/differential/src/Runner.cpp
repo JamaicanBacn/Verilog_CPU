@@ -70,7 +70,9 @@ struct Bus {
         c.d_rsp_valid = data && remaining == 1;
         c.i_rsp_error = c.i_rsp_valid && error;
         c.d_rsp_error = c.d_rsp_valid && error;
-        c.i_rsp_rdata = c.d_rsp_rdata = word;
+        // Poison idle cycles so sampling a response early cannot succeed by accident.
+        c.i_rsp_rdata = c.i_rsp_valid ? word : 0xdeadbeef;
+        c.d_rsp_rdata = c.d_rsp_valid ? word : 0xbad0cafe;
         c.sys_clk = 0;
         c.eval();
         if ((c.i_rsp_valid && !c.i_rsp_ready) || (c.d_rsp_valid && !c.d_rsp_ready))

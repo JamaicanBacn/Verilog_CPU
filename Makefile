@@ -38,6 +38,33 @@ differential-architecture-test:
 	$(MAKE) $(DIFF_BUILD) obj_dir/differential
 	python3 verification/architecture/run.py $(DIFF) $(MAX_CYCLES)
 
+# Export values as data for Python to validate. No user-supplied seed or
+# latency value is interpreted as shell syntax.
+export SEED BLOCKS ACCEPT FETCH LOAD STORE MAX_CYCLES WAVE
+MS3_RUNNER := $(if $(filter 1,$(WAVE)),obj_dir/ms3-trace/VCPU_Core,obj_dir/differential)
+.PHONY: random-test stress-test coverage replay-test test-all ms3-build
+ms3-build:
+	$(MAKE) $(DIFF_BUILD) $(MS3_RUNNER)
+
+random-test stress-test coverage: ms3-build
+	python3 -B verification/differential/stress.py $(CPU)/$(MS3_RUNNER) $@
+
+replay-test:
+	$(MAKE) $(DIFF_BUILD) obj_dir/differential
+	python3 -B verification/differential/replay_test.py $(DIFF)
+
+# Run suites sequentially because they share obj_dir and ACT's build tree.
+test-all:
+	$(MAKE) test
+	$(MAKE) spike-test
+	$(MAKE) differential-test
+	$(MAKE) architecture-test
+	$(MAKE) differential-architecture-test
+	$(MAKE) replay-test
+	$(MAKE) random-test
+	$(MAKE) coverage
+	$(MAKE) stress-test
+
 .PHONY: run simulator software test
 run: simulator
 ifndef IMAGE
