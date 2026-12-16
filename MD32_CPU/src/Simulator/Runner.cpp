@@ -1,7 +1,7 @@
 #include "CpuBoard.h"
 #include "Image.h"
-#include "VCPU_top.h"
-#include "VCPU_top___024root.h"
+#include "VCPUTop.h"
+#include "VCPUTop___024root.h"
 #include <charconv>
 #include <iomanip>
 #include <string_view>
@@ -49,13 +49,13 @@ int main(int argc, char** argv) try {
     VerilatedContext context;
     context.threads(1);
     Checks checks("CPU board");
-    CpuBoard<VCPU_top> board(checks, context);
+    CpuBoard<VCPUTop> board(checks, context);
     if (!board.boot(words) || !checks.passed())
         throw std::runtime_error("SDRAM boot failed");
 
     // Read the same retirement counter as the machine CSR without inserting
     // instrumentation into the guest. Exclude SDRAM initialization and upload.
-    const auto& retired = board.dut.rootp->CPU_top__DOT__core__DOT__machine__DOT__minstret;
+    const auto& retired = board.dut.rootp->CPUTop__DOT__core__DOT__machine__DOT__minstret;
     const uint64_t start = retired;
     Terminal terminal;
     for (uint64_t cycle = 0; cycle < limit; ++cycle) {

@@ -1,3 +1,4 @@
+`include "./Macros/ISA/InstructionFields.vh"
 `include "./Macros/ISA/Opcodes.vh"
 
 // One RVFI channel for the single-retirement MD32 core.
@@ -7,7 +8,7 @@ module RVFI_Monitor #(
 )(
     // Clock and reset
     input wire clk,                      // Sample events on the core clock.
-    input wire rst_n,                    // Active low. CPU_Core.reset is active high.
+    input wire rst_n,                    // Active low. CPUCore.reset is active high.
 
     // Fetch stage
     input wire [XLEN-1:0] pc,            // Current instruction or failed fetch address.
@@ -189,13 +190,13 @@ wire [ILEN-1:0] insn = fetch_fault ? 0 :
                        capture_decode ? instruction : saved_instruction;
 wire [XLEN-1:0] operand_a = capture_decode ? decode_a : saved_rs1_data;
 wire [XLEN-1:0] operand_b = capture_decode ? decode_b : saved_rs2_data;
-wire [6:0] opcode = insn[6:0];
+wire [6:0] opcode = `RV_OPCODE(insn);
 // CSR register forms use rs1. Immediate forms encode a constant there.
 wire csr_rs1 = opcode == `SYSTEM_opcode && !insn[14] && (|insn[13:12]);
-wire [4:0] rs1 = (`USES_RS1(opcode) || csr_rs1) ? insn[19:15] : 0;
-wire [4:0] rs2 = `USES_RS2(opcode) ? insn[24:20] : 0;
+wire [4:0] rs1 = (`USES_RS1(opcode) || csr_rs1) ? `RV_RS1(insn) : 0;
+wire [4:0] rs2 = `USES_RS2(opcode) ? `RV_RS2(insn) : 0;
 
-// Follow the same write port and PC priorities as CPU_Core. Ignore writes
+// Follow the same write port and PC priorities as CPUCore. Ignore writes
 // to x0 and suppress side effects for instructions that raise exceptions.
 wire [4:0] dest = trap ? 0 : system_writeback ? decode_rd :
                   (retire && wb_write) ? wb_rd : 0;

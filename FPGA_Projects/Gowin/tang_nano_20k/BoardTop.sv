@@ -37,7 +37,7 @@ ImageRom #(.WORDS(`IMAGE_WORDS)) image (
     .valid(boot_valid), .start(boot_start), .data(boot_data)
 );
 
-CPU_top cpu (
+CPUTop cpu (
     .sys_clk(sys_clk), .reset(reset), .fault(fault), .retired(retired),
     .gpio_in({5'b0, key_btn}), .gpio_out(gpio_out), .gpio_dir(gpio_dir),
     .uart_rx(uart_rx), .uart_tx(uart_tx),

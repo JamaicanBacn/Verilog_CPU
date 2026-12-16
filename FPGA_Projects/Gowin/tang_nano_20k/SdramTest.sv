@@ -57,7 +57,7 @@ wire [31:0] payload = phase == 9 ? signature ^ 32'hffff_ff00 :
 
 wire ready, valid, error;
 wire [31:0] rdata;
-Memory_Controller dram (
+MemoryController dram (
     .sys_clk(sys_clk), .reset(reset), .req_valid(state == ISSUE),
     .req_write(writing), .req_addr(addr), .req_wdata(payload),
     .req_wstrb(lanes), .req_ready(ready), .rsp_valid(valid),

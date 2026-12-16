@@ -1,4 +1,4 @@
-#include "VCPU_Core.h"
+#include "VCPUCore.h"
 #include "Comparator.h"
 #include "Memory.h"
 #include "SpikeReference.h"
@@ -14,7 +14,7 @@
 #endif
 
 namespace {
-InstructionRecord sample(const VCPU_Core& c) {
+InstructionRecord sample(const VCPUCore& c) {
     InstructionRecord r;
     r.order = c.rvfi_order;
     r.pc = c.rvfi_pc_rdata;
@@ -64,7 +64,7 @@ struct Bus {
     uint32_t word = 0, status = 0;
     explicit Bus(const std::vector<uint32_t>& program) : ram(program) {}
 
-    void cycle(VCPU_Core& c) {
+    void cycle(VCPUCore& c) {
         c.i_req_ready = c.d_req_ready = 0;
         c.i_rsp_valid = instruction && remaining == 1;
         c.d_rsp_valid = data && remaining == 1;
@@ -105,7 +105,7 @@ struct Bus {
 #endif
     }
 
-    void accept(VCPU_Core& c) {
+    void accept(VCPUCore& c) {
         instruction = c.i_req_valid;
         data = c.d_req_valid;
         remaining = 1 + timing.delay(instruction ? timing.fetch :
@@ -170,7 +170,7 @@ int main(int argc, char** argv) try {
     Comparator comparator;
     VerilatedContext context;
     context.threads(1);
-    VCPU_Core cpu(&context);
+    VCPUCore cpu(&context);
 #if VM_TRACE
     context.traceEverOn(true);
     cpu.trace(&bus.wave, 99);

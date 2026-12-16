@@ -1,4 +1,4 @@
-#include "VCPU_Core.h"
+#include "VCPUCore.h"
 #include "VRVFI_Monitor.h"
 #include "Encodings.h"
 #include "TestSupport.h"
@@ -84,7 +84,7 @@ void check_monitor(Checks& t, VerilatedContext& context) {
 // Issue one instruction at a time and check the registered record against
 // independently specified results and the actual address of the next fetch.
 void check_core(Checks& t, VerilatedContext& context) {
-    VCPU_Core c(&context);
+    VCPUCore c(&context);
     auto edge = [&] {
         c.sys_clk = 0; c.eval();
         c.sys_clk = 1; c.eval();

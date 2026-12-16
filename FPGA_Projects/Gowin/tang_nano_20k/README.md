@@ -1,6 +1,6 @@
 # MD32 on the Tang Nano 20K
 
-The Tcl project targets GW2AR-18C (GW2AR-LV18QN88C8/I7, JTAG ID 0x0000081B). It uses the 27 MHz oscillator directly, a synchronous reset sequencer, the built-in SDRAM pads and the onboard USB serial bridge. The original eight-word CPU_rom_top smoke test remains available separately.
+The Tcl project targets GW2AR-18C (GW2AR-LV18QN88C8/I7, JTAG ID 0x0000081B). It uses the 27 MHz oscillator directly, a synchronous reset sequencer, the built-in SDRAM pads and the onboard USB serial bridge. The original eight-word CPURomTop smoke test remains available separately.
 
 ## Open in Gowin IDE
 
@@ -38,7 +38,7 @@ LEDs 0–5 are active low and normally show heartbeat, SDRAM initialized, loader
 
 | Gowin 1.9.12.03 build | Logic | Registers | Block RAM | Worst setup | Worst hold |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Original CPU_rom_top, internal baseline | 6151 | 2338 | 0 | — | — |
+| Original CPURomTop, internal baseline | 6151 | 2338 | 0 | — | — |
 | BoardTop, Hello World (previous target) | 6327 | 2447 | 1 | 0.811 ns | 0.337 ns |
 | BoardTop, GW2AR-18C diagnostic | 6448 | 2491 | 1 | 0.408 ns | 0.319 ns |
 

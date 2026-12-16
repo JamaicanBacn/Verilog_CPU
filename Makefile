@@ -53,7 +53,7 @@ differential-architecture-test:
 # Export values as data for Python to validate. No user-supplied seed or
 # latency value is interpreted as shell syntax.
 export SEED BLOCKS ACCEPT FETCH LOAD STORE MAX_CYCLES WAVE
-MS3_RUNNER := $(if $(filter 1,$(WAVE)),obj_dir/ms3-trace/VCPU_Core,obj_dir/differential)
+MS3_RUNNER := $(if $(filter 1,$(WAVE)),obj_dir/ms3-trace/VCPUCore,obj_dir/differential)
 .PHONY: random-test stress-test coverage replay-test test-all ms3-build
 ms3-build:
 	$(MAKE) $(DIFF_BUILD) $(MS3_RUNNER)

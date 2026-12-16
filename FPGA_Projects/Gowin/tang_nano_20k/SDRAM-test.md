@@ -2,7 +2,7 @@
 
 On December 15, 2026 the physical FPGA ran [SdramTest.sv](SdramTest.sv) at 27 MHz. [Captured COM4 output](sdram-results.txt) contains all twelve reports. Each reports 0x00200000 completed read comparisons and zero errors. Total coverage was 25,165,824 comparisons (96 MiB read) and 25,165,824 write transactions. Four passes write one lane only, so the data actually written totals 72 MiB.
 
-The test replaces the CPU with a hardware sequencer using the same Memory_Controller, SDRAM RTL, pin assignments and timing constraints. Every sweep writes all 2,097,152 words before checking them from 0x000000 to 0x7FFFFC inclusive. Word index bits 20–19 select the bank, 18–8 the row and 7–0 the column. The last word covers bytes through 0x7FFFFF. A controller error stops the sequencer. A partial log cannot establish a pass.
+The test replaces the CPU with a hardware sequencer using the same MemoryController, SDRAM RTL, pin assignments and timing constraints. Every sweep writes all 2,097,152 words before checking them from 0x000000 to 0x7FFFFC inclusive. Word index bits 20–19 select the bank, 18–8 the row and 7–0 the column. The last word covers bytes through 0x7FFFFF. A controller error stops the sequencer. A partial log cannot establish a pass.
 
 | Phase | What was checked | Mismatches |
 |---|---|---:|

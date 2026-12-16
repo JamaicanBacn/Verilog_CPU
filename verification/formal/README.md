@@ -72,9 +72,9 @@ If a terminal cannot find `sby`, use the absolute path above or add
 
 [smoke.sby](smoke.sby) runs the [SystemVerilog harness](smoke.sv)
 with each solver independently. The ADD instruction selects x3 as its
-destination and compares the real Basic_ALU result for arbitrary 32-bit
+destination and compares the real BasicALU result for arbitrary 32-bit
 operands with the upstream instruction model. Separate assertions check
 both register-file read ports for x0, the effect of reset, and readback
 after a nonzero register write. The register assertions use clocked
-history and induction. The harness does not yet prove CPU_Core, the RVFI
+history and induction. The harness does not yet prove CPUCore, the RVFI
 monitor, the memory bus or the complete instruction set.

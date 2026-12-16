@@ -7,7 +7,7 @@ case "$1" in
     all|test) shift; set -- test "$@" ;;
     programcounter) shift; set -- ProgramCounter "$@" ;;
     regfile) shift; set -- RegFile "$@" ;;
-    basic_alu) shift; set -- Basic_ALU "$@" ;;
+    basic_alu) shift; set -- BasicALU "$@" ;;
     multiplication) shift; set -- MultiplicationUnit "$@" ;;
     division) shift; set -- DivisionUnit "$@" ;;
     forward) shift; set -- ForwardingUnit "$@" ;;

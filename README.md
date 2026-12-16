@@ -91,16 +91,18 @@ Spike's commit log for x7 = 42. For instruction-by-instruction checks, use
 
 ## RTL top modules
 
-The synthesizable entry points and integration wrappers live under [`MD32_CPU/src/CPU/Top`](MD32_CPU/src/CPU/Top).
+Start with [CPUCore](MD32_CPU/src/CPU/Top/CPUCore.v) for the processor, the [pipeline guide](MD32_CPU/src/CPU/Pipeline/README.md) for instruction timing, or [SoC](MD32_CPU/src/SoC) for boot, memory and peripherals.
 
 | Module | Role |
 | --- | --- |
-| [`CPU_Core`](MD32_CPU/src/CPU/Top/CPU_Core.v) | Board-independent CPU with separate instruction and data ports and a configurable reset vector. |
-| [`CPU_top`](MD32_CPU/src/CPU/Top/CPU_top.v) | CPU, system bus, UART and SDRAM controller with a host boot port. |
-| [`CPU_rom_top`](MD32_CPU/src/CPU/Top/CPU_rom_top.v) | CPU and SDRAM controller that boot from the onboard program. |
-| [`DecodeTop`](MD32_CPU/src/CPU/Top/DecodeTop.v) | Connects instruction decode, immediate generation, and the integer register file. |
-| [`ALU_top`](MD32_CPU/src/CPU/Top/ALU_top.v) | Connects operand selection to the integer ALU and the multiply and divide units. |
-| [`Memory_Controller`](MD32_CPU/src/CPU/Top/Memory_Controller_top.sv) | Connects the SDRAM controller to the board pins. |
+| [`CPUCore`](MD32_CPU/src/CPU/Top/CPUCore.v) | Board-independent CPU with separate instruction and data ports and a configurable reset vector. |
+| [`Pipeline`](MD32_CPU/src/CPU/Pipeline/Pipeline.v) | Connects the five stages, pipeline registers, hazard detector and forwarding unit. |
+| [`PipelineController`](MD32_CPU/src/CPU/Pipeline/PipelineController.v) | Sequences one instruction through fetch, execution, memory waits and retirement. |
+| [`CPUTop`](MD32_CPU/src/SoC/CPUTop.v) | CPU, system bus, UART and SDRAM controller with a host boot port. |
+| [`CPURomTop`](MD32_CPU/src/SoC/CPURomTop.v) | CPU and SDRAM controller that boot from the onboard program. |
+| [`DecodeStage`](MD32_CPU/src/CPU/Pipeline/Decode/DecodeStage.v) | Connects instruction decode, immediate generation, and the integer register file. |
+| [`ExecuteStage`](MD32_CPU/src/CPU/Pipeline/Execute/ExecuteStage.v) | Connects operand selection to the integer ALU and the multiply and divide units. |
+| [`MemoryController`](MD32_CPU/src/SoC/MemoryController.sv) | Connects the SDRAM controller to the board pins. |
 
 ## Current features
 
@@ -133,7 +135,7 @@ The headers under `MD32_CPU/src/Macros` group constants by the hardware that use
 
 ## System bus, UART and GPIO
 
-[`SystemBus`](MD32_CPU/src/CPU/Memory/SystemBus.sv) accepts one transaction at a time. On contention it alternates between instruction and data requests. Hold each request and its byte address, data and write strobes stable until `valid && ready` on a rising edge. Targets return a separate response starting no earlier than the following cycle and hold it until accepted. Reset cancels pending transfers on both sides.
+[`SystemBus`](MD32_CPU/src/SoC/SystemBus.sv) accepts one transaction at a time. On contention it alternates between instruction and data requests. Hold each request and its byte address, data and write strobes stable until `valid && ready` on a rising edge. Targets return a separate response starting no earlier than the following cycle and hold it until accepted. Reset cancels pending transfers on both sides.
 
 | Default physical range | Target |
 | --- | --- |
@@ -144,9 +146,9 @@ The headers under `MD32_CPU/src/Macros` group constants by the hardware that use
 | `0x10001004` | GPIO synchronized inputs, read only |
 | `0x10001008` | GPIO direction, one selects software LED control |
 
-`CPU_top` parameters `RAM_BASE` and `UART_BASE` relocate the windows. GPIO follows UART at offset `0x1000`. Keep the RAM and peripheral windows word aligned and disjoint. The first fetch uses `RAM_BASE` and the loader always writes local SDRAM offset zero. Link uploaded programs for the selected base. The built-in ROM smoke test uses the default map. Unmapped accesses and fetches from the UART raise access faults.
+`CPUTop` parameters `RAM_BASE` and `UART_BASE` relocate the windows. GPIO follows UART at offset `0x1000`. Keep the RAM and peripheral windows word aligned and disjoint. The first fetch uses `RAM_BASE` and the loader always writes local SDRAM offset zero. Link uploaded programs for the selected base. The built-in ROM smoke test uses the default map. Unmapped accesses and fetches from the UART raise access faults.
 
-[`Uart`](MD32_CPU/src/CPU/Peripherals/Uart.sv) uses 8N1, least significant bit first. The divisor rounds to the nearest clock count (234 at 27 MHz and the default `UART_BAUD` of 115200). Connect `uart_tx` and `uart_rx` at the board wrapper and tie unused RX high.
+[`Uart`](MD32_CPU/src/SoC/Uart.sv) uses 8N1, least significant bit first. The divisor rounds to the nearest clock count (234 at 27 MHz and the default `UART_BAUD` of 115200). Connect `uart_tx` and `uart_rx` at the board wrapper and tie unused RX high.
 
 - STATUS bits 0 through 3 report TX ready, RX valid, overrun and framing error respectively.
 - A DATA write waits until TX is ready. Use a byte or word store at offset zero. Writes without lane zero, writes to STATUS and accesses at other offsets return an error.
@@ -154,9 +156,9 @@ The headers under `MD32_CPU/src/Macros` group constants by the hardware that use
 
 ## Boot interface
 
-Use `CPU_rom_top` to boot automatically after reset. It connects [`BootRom`](MD32_CPU/src/CPU/Control/BootRom.v) to the CPU's boot inputs. The eight-word program writes and reads back `42` at `0x100`, then writes `42` to `0x104` as a success signature. If the readback fails, the program loops without writing the signature.
+Use `CPURomTop` to boot automatically after reset. It connects [`BootRom`](MD32_CPU/src/SoC/BootRom.v) to the CPU's boot inputs. The eight-word program writes and reads back `42` at `0x100`, then writes `42` to `0x104` as a success signature. If the readback fails, the program loops without writing the signature.
 
-Use `CPU_top` to supply an image through the boot port. Its [`BootLoader`](MD32_CPU/src/CPU/Control/BootLoader.v) writes the image to SDRAM and waits for each write response. After accepting the start command, it hands the SDRAM port to the CPU so the first instruction fetch can proceed.
+Use `CPUTop` to supply an image through the boot port. Its [`BootLoader`](MD32_CPU/src/SoC/BootLoader.v) writes the image to SDRAM and waits for each write response. After accepting the start command, it hands the SDRAM port to the CPU so the first instruction fetch can proceed.
 
 1. Assert `reset` through a rising edge of `sys_clk` and release it in sync with that clock. The controller initializes SDRAM before asserting `boot_ready`. The default system clock is 27 MHz.
 2. Present each 32-bit image word on `boot_data` with `boot_valid` high. A word is accepted on a rising edge when `boot_ready` is high. Hold the word stable while waiting. The loader increments its address by four after each completed SDRAM write.
@@ -166,7 +168,7 @@ The `O_sdram_*` and `IO_sdram_dq` ports connect to the SDRAM device. A board des
 
 ## Machine-mode traps
 
-[`MachineTrap`](MD32_CPU/src/CPU/Control/MachineTrap.v) handles trap entry, `MRET`, `WFI`, and the six register and immediate CSR instructions. `WFI` retires immediately on this hart. [`MemoryAccess`](MD32_CPU/src/CPU/Memory/MemoryAccess.v) handles load extension, store byte masks, and alignment checks.
+[`MachineTrap`](MD32_CPU/src/CPU/Privileged/MachineTrap.v) handles trap entry, `MRET`, `WFI`, and the six register and immediate CSR instructions. `WFI` retires immediately on this hart. [`MemoryAccess`](MD32_CPU/src/CPU/Pipeline/Memory/MemoryAccess.v) handles load extension, store byte masks, and alignment checks.
 
 | CSR | Address | Role |
 | --- | --- | --- |
@@ -234,7 +236,7 @@ for the tool versions, test flow and limits. This suite runs separately from `ma
 
 Run `make -C MD32_CPU/src -j4 RVFI` for the [monitor and CPU tests](MD32_CPU/src/TestBenches/src/RVFI.cpp).
 The normal RTL regression also runs this suite. The Makefile enables
-`MD32_RVFI` on the standalone Verilator CPU_Core model only. The board
+`MD32_RVFI` on the standalone Verilator CPUCore model only. The board
 models and FPGA build keep their original interfaces.
 
 Sample [the monitor](MD32_CPU/src/Verification/RVFI_Monitor.v) after the rising
@@ -259,7 +261,7 @@ make -j4 differential-architecture-test
 
 The [runner](verification/differential/src/Runner.cpp) loads a zero-based ELF
 or flat binary into two independent 8 MiB RAMs. It clocks the Verilated
-CPU_Core and steps [Spike](verification/differential/src/SpikeReference.cpp)
+CPUCore and steps [Spike](verification/differential/src/SpikeReference.cpp)
 once for each valid RVFI record. The [comparator](verification/differential/src/Comparator.cpp)
 checks the instruction, PC transition, source values, register write, trap
 flags, privilege, memory address, masks and active data bytes. A mismatch
@@ -359,29 +361,29 @@ make -C MD32_CPU/src -j4 MachineTrap
 | `ProgramCounter` | Sequential stepping, halt, redirects, reset priority, and address wraparound. |
 | `BTB` | Branch target hits and misses, tag collisions, updates, invalidation, and reset. |
 | `InstructionDecoder` | Register fields, control signals, integer and M-extension operations, and reserved encodings. |
-| `DecodeTop` | Instruction decode, immediate generation, and register-file wiring. |
+| `DecodeStage` | Instruction decode, immediate generation, and register-file wiring. |
 | `RegFile` | Both read ports, clocked writes, reset, and `x0` staying zero. |
 | `ImmGen` | Immediate formats, sign extension, and boundary offsets. |
-| `Basic_ALU` | Integer arithmetic, comparisons, shifts, and bitwise operations. |
-| `ALU_top` | Operand selection, forwarded operands, and routing to the multiplier and divider. |
+| `BasicALU` | Integer arithmetic, comparisons, shifts, and bitwise operations. |
+| `ExecuteStage` | Operand selection, forwarded operands, and routing to the multiplier and divider. |
 | `MultiplicationUnit` | Low and high product words for signed, unsigned, and mixed operands, plus busy and reset behavior. |
 | `DivisionUnit` | Quotients and remainders, division by zero, signed overflow, and busy and reset behavior. |
-| `Branch_decision_Unit` | Branch conditions, signed and unsigned comparisons, and jump targets. |
+| `BranchDecisionUnit` | Branch conditions, signed and unsigned comparisons, and jump targets. |
 | `ForwardingUnit` | Forwarding source selection, producer priority, bubbles, and load data. |
-| `HarzardDetection_Control` | Load-use stalls and control-flow redirects, including bubble handling. |
-| `IFID_reg` | Fetch payload capture, hold, and flush. |
-| `IDEX_reg` | Decode payload and control transfer, reset, and bubble masking. |
-| `EXMEM_reg` | Execute result and store data transfer, reset, and bubble masking. |
-| `MEMWB_reg` | ALU and memory result transfer, writeback control, reset, and bubble masking. |
-| `Memory_Controller` | SDRAM initialization, bus commands, byte masks, address mapping, refresh, and response backpressure. |
+| `HazardDetectionUnit` | Load-use stalls and control-flow redirects, including bubble handling. |
+| `IFIDReg` | Fetch payload capture, hold, and flush. |
+| `IDEXReg` | Decode payload and control transfer, reset, and bubble masking. |
+| `EXMEMReg` | Execute result and store data transfer, reset, and bubble masking. |
+| `MEMWBReg` | ALU and memory result transfer, writeback control, reset, and bubble masking. |
+| `MemoryController` | SDRAM initialization, bus commands, byte masks, address mapping, refresh, and response backpressure. |
 | `Integration` | Existing CPU blocks executing a small instruction sequence with SDRAM reads and writes. |
-| `CPU_top` | Host boot handshake and SDRAM handoff, all load and store sizes, SDRAM row crossing, `FENCE`, and execution of rewritten code after `FENCE.I`. |
-| `CPU_rom_top` | Boot from reset without a host upload and a fresh SDRAM write of `42` to `0x104` on both boots. |
+| `CPUTop` | Host boot handshake and SDRAM handoff, all load and store sizes, SDRAM row crossing, `FENCE`, and execution of rewritten code after `FENCE.I`. |
+| `CPURomTop` | Boot from reset without a host upload and a fresh SDRAM write of `42` to `0x104` on both boots. |
 | `MachineTrap` | Precise exceptions and `MRET` recovery, all CSR instruction forms, read-only CSR protection, and cycle and retirement counters. |
-| `RVFI` | Checks the standalone monitor and traced CPU_Core for instruction order, register effects, control flow, memory stalls, byte lanes and exceptions. |
+| `RVFI` | Checks the standalone monitor and traced CPUCore for instruction order, register effects, control flow, memory stalls, byte lanes and exceptions. |
 | `Gpio` | Input synchronization, output and direction registers, reset, byte enables, invalid writes and held responses. |
 | `BoardBoot` | ROM conversion and limits, booting compiled C twice, SDRAM banks, GPIO, reset, diagnostic LEDs and UART frames. |
 | `Uart` | 8N1 transmit and receive timing, register access, stalls, overrun and framing errors. |
 | `UartBoot` | Host boot through SDRAM, CPU status read and byte store, and the resulting serial frame on TX. |
-| `software-test` (repository root) | GCC-built ELF and binary programs on CPU_top, serial output, startup, counters, exit codes, timeout and invalid images. |
+| `software-test` (repository root) | GCC-built ELF and binary programs on CPUTop, serial output, startup, counters, exit codes, timeout and invalid images. |
 | `SystemBus` | Relocated RAM, arbitration under stalls, response routing, byte enables and invalid addresses. |

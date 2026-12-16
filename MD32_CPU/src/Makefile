@@ -2,25 +2,25 @@ VERILATOR ?= verilator
 MODEL_DIR := obj_dir/models
 REGRESSION := obj_dir/regression
 VERILATOR_ROOT := $(shell $(VERILATOR) --getenv VERILATOR_ROOT)
-RTL := $(sort $(wildcard CPU/*.v CPU/*.sv CPU/*/*.v CPU/*/*.sv))
+RTL := $(sort $(wildcard CPU/*/*.v CPU/Pipeline/*/*.v SoC/*.v SoC/*.sv))
 RVFI_SOURCE := Verification/RVFI_Monitor.v
 RTL_HEADERS := $(sort $(wildcard Macros/*.vh Macros/*/*.vh))
 # The repository groups related modules in shared files and keeps some legacy ports.
 LINT_FLAGS := -Wall -Wno-DECLFILENAME -Wno-UNUSEDSIGNAL -Wno-PINCONNECTEMPTY
 
-MODELS := ProgramCounter BTB InstructionDecoder DecodeTop RegFile ImmGen \
-          Basic_ALU ALU_top ALU_control Imm_gen MultiplicationUnit DivisionUnit \
-          Branch_decision_Unit ForwardingUnit HarzardDetection_Control \
-          IFID_reg IDEX_reg EXMEM_reg MEMWB_reg Memory_Controller SDRAM Gpio Uart SystemBus CPU_Core CPU_top CPU_rom_top
+MODELS := ProgramCounter BTB InstructionDecoder DecodeStage RegFile ImmGen \
+          BasicALU ExecuteStage ALUControl ImmediateGenerator MultiplicationUnit DivisionUnit \
+          BranchDecisionUnit ForwardingUnit HazardDetectionUnit \
+          IFIDReg IDEXReg EXMEMReg MEMWBReg MemoryController SDRAM Gpio Uart SystemBus CPUCore CPUTop CPURomTop
 MODELS += RVFI_Monitor
 # Only the standalone CPU model exposes trace pins. Board models keep their usual ports.
-TRACE_CPU_Core := -DMD32_RVFI $(RVFI_SOURCE)
+TRACE_CPUCore := -DMD32_RVFI $(RVFI_SOURCE)
 TRACE_RVFI_Monitor := $(RVFI_SOURCE)
 MODEL_FLAGS_SystemBus := "-GRAM_BASE=32'h80000000"
 MODEL_FLAGS_Uart := -GFREQ_HZ=921600
 # Preserve the real bidirectional pads and expose the drive value and enable to C++.
-MODEL_FLAGS_CPU_top := --pins-inout-enables
-MODEL_FLAGS_CPU_rom_top := --pins-inout-enables
+MODEL_FLAGS_CPUTop := --pins-inout-enables
+MODEL_FLAGS_CPURomTop := --pins-inout-enables
 MODELS_LIBS := $(foreach m,$(MODELS),$(MODEL_DIR)/$(m)/V$(m)__ALL.a)
 MODEL_INCLUDES := $(foreach m,$(MODELS),-I$(MODEL_DIR)/$(m))
 TEST_SOURCES := $(filter-out TestBenches/src/BoardTest.cpp,$(sort $(wildcard TestBenches/src/*.cpp)))
@@ -28,10 +28,10 @@ TEST_OBJECTS := $(patsubst TestBenches/src/%.cpp,obj_dir/tests/src/%.o,$(TEST_SO
 RUNTIME_OBJECTS := obj_dir/runtime/verilated.o obj_dir/runtime/verilated_threads.o
 VERILATOR_INCLUDES := -isystem "$(VERILATOR_ROOT)/include" \
                       -isystem "$(VERILATOR_ROOT)/include/vltstd"
-SUITES := ProgramCounter BTB InstructionDecoder DecodeTop RegFile ImmGen Basic_ALU \
-          ALU_top MultiplicationUnit DivisionUnit Branch_decision_Unit ForwardingUnit \
-          HarzardDetection_Control IFID_reg IDEX_reg EXMEM_reg MEMWB_reg \
-          Memory_Controller Integration CPU_top CPU_rom_top MachineTrap Uart UartBoot SystemBus Gpio RVFI
+SUITES := ProgramCounter BTB InstructionDecoder DecodeStage RegFile ImmGen BasicALU \
+          ExecuteStage MultiplicationUnit DivisionUnit BranchDecisionUnit ForwardingUnit \
+          HazardDetectionUnit IFIDReg IDEXReg EXMEMReg MEMWBReg \
+          MemoryController Integration CPUTop CPURomTop MachineTrap Uart UartBoot SystemBus Gpio RVFI
 
 .PHONY: all build test clean lint $(SUITES) $(addprefix lint-,$(MODELS))
 all: test
@@ -78,9 +78,9 @@ clean:
 simulator: obj_dir/md32
 
 obj_dir/md32: Simulator/Runner.cpp Simulator/Image.h TestBenches/include/CpuBoard.h TestBenches/include/TestSupport.h \
-              $(MODEL_DIR)/CPU_top/VCPU_top__ALL.a $(RUNTIME_OBJECTS)
+              $(MODEL_DIR)/CPUTop/VCPUTop__ALL.a $(RUNTIME_OBJECTS)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -std=c++17 -pthread -ITestBenches/include \
-	    -I$(MODEL_DIR)/CPU_top $(VERILATOR_INCLUDES) $(LDFLAGS) \
+	    -I$(MODEL_DIR)/CPUTop $(VERILATOR_INCLUDES) $(LDFLAGS) \
 	    $(filter %.cpp %.a %.o,$^) $(LDLIBS) -o $@
 
 BOARD := $(abspath ../../FPGA_Projects/Gowin/tang_nano_20k)

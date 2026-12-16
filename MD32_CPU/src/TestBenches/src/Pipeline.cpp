@@ -1,7 +1,7 @@
-#include "VEXMEM_reg.h"
-#include "VIDEX_reg.h"
-#include "VIFID_reg.h"
-#include "VMEMWB_reg.h"
+#include "VEXMEMReg.h"
+#include "VIDEXReg.h"
+#include "VIFIDReg.h"
+#include "VMEMWBReg.h"
 #include "TestSupport.h"
 
 namespace {
@@ -16,7 +16,7 @@ void check_controls(Checks& t, Model& stage, unsigned flags, bool bubble) {
 } // namespace
 
 void test_ifid(Checks& t, VerilatedContext& context) {
-    VIFID_reg dut(&context);
+    VIFIDReg dut(&context);
     dut.ifid_write = 1;
     dut.instruction_in = 0xa1ff3fef;
     dut.instruction_addr_in = 0xf0000004;
@@ -48,7 +48,7 @@ void test_ifid(Checks& t, VerilatedContext& context) {
 }
 
 void test_idex(Checks& t, VerilatedContext& context) {
-    VIDEX_reg dut(&context);
+    VIDEXReg dut(&context);
     dut.instruction_in = 0x901ff233;
     dut.instruction_addr = 0x80001000;
     dut.rs1_data_in = 0x001133ff;
@@ -95,7 +95,7 @@ void test_idex(Checks& t, VerilatedContext& context) {
 }
 
 void test_exmem(Checks& t, VerilatedContext& context) {
-    VEXMEM_reg dut(&context);
+    VEXMEMReg dut(&context);
     dut.instruction_in = 0x901ff223;
     dut.Alu_output_in = 0x801a0b0c;
     dut.Alu_input2_in = 0xfedcba98;
@@ -126,7 +126,7 @@ void test_exmem(Checks& t, VerilatedContext& context) {
 }
 
 void test_memwb(Checks& t, VerilatedContext& context) {
-    VMEMWB_reg dut(&context);
+    VMEMWBReg dut(&context);
     dut.Alu_output_in = 0xaf00ffff;
     dut.Memory_output_in = 0xff00afe0;
     dut.rd_addr_in = 31;

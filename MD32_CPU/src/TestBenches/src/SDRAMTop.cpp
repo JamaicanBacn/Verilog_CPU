@@ -1,4 +1,4 @@
-#include "VMemory_Controller.h"
+#include "VMemoryController.h"
 #include "SdramModel.h"
 #include <random>
 
@@ -77,7 +77,7 @@ void test_memory_pins(Checks& t, VerilatedContext& context) {
         t.equal("read works after reinitialization", model.access(false, 0x7ffffc), 0x10493037u);
 
     // Check the board wrapper's clock and pin mapping independently of the model.
-    VMemory_Controller wrapper(&context, "controller_pins");
+    VMemoryController wrapper(&context, "controller_pins");
     wrapper.sys_clk = 1;
     wrapper.reset = 1;
     wrapper.req_valid = 0;

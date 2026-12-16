@@ -1,6 +1,6 @@
-#include "VALU_top.h"
-#include "VBranch_decision_Unit.h"
-#include "VDecodeTop.h"
+#include "VExecuteStage.h"
+#include "VBranchDecisionUnit.h"
+#include "VDecodeStage.h"
 #include "VProgramCounter.h"
 #include "Encodings.h"
 #include "SdramModel.h"
@@ -8,9 +8,9 @@
 
 void test_integration(Checks& t, VerilatedContext& context) {
     VProgramCounter pc(&context, "pc");
-    VDecodeTop decode(&context, "decode");
-    VALU_top execute(&context, "execute");
-    VBranch_decision_Unit branch(&context, "branch");
+    VDecodeStage decode(&context, "decode");
+    VExecuteStage execute(&context, "execute");
+    VBranchDecisionUnit branch(&context, "branch");
 
     pc.halt = pc.PcWrite = 0;
     pc.Src1 = 0;
@@ -47,7 +47,7 @@ void test_integration(Checks& t, VerilatedContext& context) {
     };
 
     // The testbench wires the standalone blocks through their public ports.
-    // The CPU_top suite separately exercises the synthesizable wiring.
+    // The CPUTop suite separately exercises the synthesizable wiring.
     SdramModel memory(t, context);
     memory.step();
     memory.dut.reset = 0;

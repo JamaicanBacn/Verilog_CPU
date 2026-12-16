@@ -1,11 +1,11 @@
 #include "VInstructionDecoder.h"
-#include "VALU_control.h"
+#include "VALUControl.h"
 #include "Encodings.h"
 #include "TestSupport.h"
 
 void test_decoder(Checks& t, VerilatedContext& context) {
     VInstructionDecoder dut(&context);
-    VALU_control control(&context, "alu_control");
+    VALUControl control(&context, "alu_control");
     enum Flags { read = 1, write = 2, reg = 4, branch = 8, bubble = 16 };
 
     auto check = [&](uint32_t bits, unsigned alu, unsigned src, unsigned flags) {

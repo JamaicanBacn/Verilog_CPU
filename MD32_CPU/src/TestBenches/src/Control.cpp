@@ -1,11 +1,11 @@
-#include "VBranch_decision_Unit.h"
+#include "VBranchDecisionUnit.h"
 #include "VForwardingUnit.h"
-#include "VHarzardDetection_Control.h"
+#include "VHazardDetectionUnit.h"
 #include "Encodings.h"
 #include "TestSupport.h"
 
 void test_branch(Checks& t, VerilatedContext& context) {
-    VBranch_decision_Unit dut(&context);
+    VBranchDecisionUnit dut(&context);
 
     auto check = [&](uint32_t instruction, uint32_t pc, uint32_t a, uint32_t b,
                      bool enabled, bool taken, uint32_t target) {
@@ -125,7 +125,7 @@ void test_forward(Checks& t, VerilatedContext& context) {
 }
 
 void test_hazard(Checks& t, VerilatedContext& context) {
-    VHarzardDetection_Control dut(&context);
+    VHazardDetectionUnit dut(&context);
     dut.JmpDestination = 0xa9876540u;
 
     // A taken redirect flushes younger work even when a load-use stall overlaps.

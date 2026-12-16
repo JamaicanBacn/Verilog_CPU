@@ -27,7 +27,7 @@ shared by this Debian user, so run one architecture build at a time.
    The pinned selection has 39 I, 8 M, 6 Zicsr and 1 Zifencei programs.
 4. The launcher checks the architecture attributes and exports a flat
    binary because some ACT ELF headers carry the RVC flag. The simulator
-   streams it into simulated SDRAM and runs the real CPU_top RTL.
+   streams it into simulated SDRAM and runs the real CPUTop RTL.
 5. Each program reports success with a word store of zero to 0x007ffffc,
    or failure with one. A timeout or simulator error also fails Make.
    The default budget is 10 million cycles per program.

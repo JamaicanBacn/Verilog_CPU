@@ -6,9 +6,9 @@ set_option -verilog_std sysv2017
 set_option -include_path $rtl
 set_option -max_fanout 64
 set_option -output_base_name sdram_test
-add_file -type verilog $rtl/CPU/Memory/SDRAM.sv
-add_file -type verilog $rtl/CPU/Top/Memory_Controller_top.sv
-add_file -type verilog $rtl/CPU/Peripherals/Uart.sv
+add_file -type verilog $rtl/SoC/SDRAM.sv
+add_file -type verilog $rtl/SoC/MemoryController.sv
+add_file -type verilog $rtl/SoC/Uart.sv
 add_file -type verilog ../../SdramTest.sv
 add_file ../../pins.cst
 add_file ../../timing.sdc

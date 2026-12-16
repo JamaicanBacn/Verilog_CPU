@@ -10,7 +10,7 @@ module md32_formal_smoke (
     wire [31:0] sum, expected, rs1, rs2;
     wire valid, trap;
 
-    Basic_ALU alu (
+    BasicALU alu (
         .clk(clk), .OpCode(`ADD_OP), .data1(a), .data2(b), .ALU_output(sum)
     );
 
