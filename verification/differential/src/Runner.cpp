@@ -3,8 +3,15 @@
 #include "Memory.h"
 #include "SpikeReference.h"
 #include <charconv>
+#include <cstdlib>
+#include <fstream>
 #include <iostream>
+#include <random>
 #include <stdexcept>
+#include <tuple>
+#if VM_TRACE
+#include <verilated_vcd_c.h>
+#endif
 
 namespace {
 InstructionRecord sample(const VCPU_Core& c) {
@@ -32,28 +39,75 @@ InstructionRecord sample(const VCPU_Core& c) {
     return r;
 }
 
-// Serve the real request pins, independently of what the monitor reports.
-// Each request receives one response on the following clock.
+// A seed controls bus timing independently of the assembly generator. With
+// no timing arguments the original one-clock response remains the default.
+struct Timing {
+    std::mt19937 random{0};
+    unsigned accept = 0, fetch = 1, load = 1, store = 1;
+    unsigned delay(unsigned range) { return random() % range; }
+};
+
+// Serve the real request pins independently of the monitor. MD32 permits
+// one outstanding transaction, including during a delayed error response.
 struct Bus {
     Memory ram;
+    Timing timing;
+    unsigned wait = 0, remaining = 0;
+    using Request = std::tuple<bool, uint32_t, bool, unsigned, uint32_t>;
+    Request held{};
+    bool stalled = false;
+#if VM_TRACE
+    VerilatedVcdC wave;
+    uint64_t timestamp = 0;
+#endif
     bool instruction = false, data = false, error = false, exiting = false;
     uint32_t word = 0, status = 0;
     explicit Bus(const std::vector<uint32_t>& program) : ram(program) {}
 
     void cycle(VCPU_Core& c) {
-        c.i_rsp_valid = instruction;
-        c.d_rsp_valid = data;
-        c.i_rsp_error = instruction && error;
-        c.d_rsp_error = data && error;
+        c.i_req_ready = c.d_req_ready = 0;
+        c.i_rsp_valid = instruction && remaining == 1;
+        c.d_rsp_valid = data && remaining == 1;
+        c.i_rsp_error = c.i_rsp_valid && error;
+        c.d_rsp_error = c.d_rsp_valid && error;
         c.i_rsp_rdata = c.d_rsp_rdata = word;
         c.sys_clk = 0;
         c.eval();
-        if ((instruction && !c.i_rsp_ready) || (data && !c.d_rsp_ready))
+        if ((c.i_rsp_valid && !c.i_rsp_ready) || (c.d_rsp_valid && !c.d_rsp_ready))
             throw std::runtime_error("Core did not accept its pending response");
+        const bool requesting = c.i_req_valid || c.d_req_valid;
+        if (requesting && (remaining || (c.i_req_valid && c.d_req_valid)))
+            throw std::runtime_error("Overlapping requests");
+        Request pins = c.i_req_valid ? Request{true, c.i_req_addr, false, 0, 0}
+                                     : Request{false, c.d_req_addr, c.d_req_write,
+                                               c.d_req_wstrb, c.d_req_write ? c.d_req_wdata : 0};
+        if (stalled && (!requesting || pins != held))
+            throw std::runtime_error("Request changed under backpressure");
+        if (requesting && !stalled) {
+            held = pins;
+            wait = timing.delay(timing.accept + 1);
+        }
+        stalled = requesting && wait != 0;
+        if (stalled) --wait;
+        c.i_req_ready = c.d_req_ready = !stalled;
+        c.eval();
+#if VM_TRACE
+        wave.dump(timestamp++);
+#endif
+        if (remaining) --remaining;
+        if (requesting && !stalled) accept(c);
+        c.sys_clk = 1;
+        c.eval();
+#if VM_TRACE
+        wave.dump(timestamp++);
+#endif
+    }
 
-        instruction = c.i_req_valid && c.i_req_ready;
-        data = c.d_req_valid && c.d_req_ready;
-        if (instruction && data) throw std::runtime_error("Overlapping requests");
+    void accept(VCPU_Core& c) {
+        instruction = c.i_req_valid;
+        data = c.d_req_valid;
+        remaining = 1 + timing.delay(instruction ? timing.fetch :
+                                     c.d_req_write ? timing.store : timing.load);
         error = false;
         if (instruction) {
             error = c.i_req_addr >= image::ram_size;
@@ -81,32 +135,45 @@ struct Bus {
                 word = ram.read(addr);
             }
         }
-        c.sys_clk = 1;
-        c.eval();
     }
 };
 
-uint64_t limit(const char* text) {
+uint64_t number(const char* text, uint64_t min = 1, uint64_t max = UINT64_MAX) {
     uint64_t n = 0;
     auto end = text + std::strlen(text);
     auto parsed = std::from_chars(text, end, n);
-    if (parsed.ec != std::errc{} || parsed.ptr != end || !n)
-        throw std::runtime_error("Expected a positive cycle limit");
+    if (parsed.ec != std::errc{} || parsed.ptr != end || n < min || n > max)
+        throw std::runtime_error("Invalid numeric argument");
     return n;
 }
 }
 
 int main(int argc, char** argv) try {
-    if (argc < 2 || argc > 3) throw std::runtime_error("Usage: differential IMAGE [MAX_CYCLES]");
-    const auto max_cycles = argc == 3 ? limit(argv[2]) : 10000000;
+    if (argc != 2 && argc != 3 && argc != 9)
+        throw std::runtime_error("Usage: differential IMAGE [MAX_CYCLES [SEED ACCEPT FETCH LOAD STORE RECORDS]]");
+    const auto max_cycles = argc >= 3 ? number(argv[2]) : 10000000;
     auto program = image::load(argv[1]);
     SpikeReference spike(program);
     Bus bus(program);
+    std::ofstream log;
+    if (argc == 9) {
+        bus.timing.random.seed(number(argv[3], 0, UINT32_MAX));
+        bus.timing.accept = number(argv[4], 0, 1000000);
+        bus.timing.fetch = number(argv[5], 1, 1000000);
+        bus.timing.load = number(argv[6], 1, 1000000);
+        bus.timing.store = number(argv[7], 1, 1000000);
+        log.exceptions(std::ios::badbit | std::ios::failbit);
+        log.open(argv[8]);
+    }
     Comparator comparator;
     VerilatedContext context;
     context.threads(1);
     VCPU_Core cpu(&context);
-    cpu.i_req_ready = cpu.d_req_ready = 1;
+#if VM_TRACE
+    context.traceEverOn(true);
+    cpu.trace(&bus.wave, 99);
+    bus.wave.open("trace.vcd");
+#endif
     cpu.reset = 1;
     bus.cycle(cpu);
     cpu.reset = 0;
@@ -120,6 +187,15 @@ int main(int argc, char** argv) try {
 
         const auto trace = sample(cpu);
         comparator.check(trace, spike.step(elapsed));
+        // Only matched observations count towards coverage. The handler's
+        // first instruction reads mcause, checking the actual trap reason.
+        if (log.is_open()) {
+            log << trace.pc << ' ' << trace.insn << ' ' << trace.next << ' '
+                << trace.rs1 << ' ' << trace.rs2 << ' ' << trace.rd << ' '
+                << trace.a << ' ' << trace.b << ' ' << trace.result << ' '
+                << trace.rmask << ' ' << trace.wmask << ' ' << trace.trap << ' '
+                << trace.intr << ' ' << elapsed << '\n';
+        }
         elapsed = 0;
         ++records;
         traps += trace.trap;

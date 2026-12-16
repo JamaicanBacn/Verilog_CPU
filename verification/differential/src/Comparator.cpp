@@ -21,6 +21,17 @@ void Comparator::check(const InstructionRecord& actual, const InstructionRecord&
             << "\nRecent matching records (PC, instruction, next PC)";
         for (auto& r : history)
             out << "\n  0x" << r.pc << "  0x" << r.insn << "  0x" << r.next;
+        // Keep both snapshots even when the first differing field is early.
+        for (auto r : {&actual, &expected}) {
+            out << (r == &actual ? "\nMD32" : "\nSpike")
+                << " (hex) order=" << r->order << " pc=" << r->pc << " insn=" << r->insn
+                << " next=" << r->next << " trap=" << r->trap << " intr=" << r->intr
+                << " mode=" << r->mode << " ixl=" << r->ixl << " halt=" << r->halt
+                << " rs1=" << r->rs1 << "/" << r->a << " rs2=" << r->rs2 << "/" << r->b
+                << " rd=" << r->rd << "/" << r->result << " addr=" << r->address
+                << " read=" << r->rmask << "/" << r->read
+                << " write=" << r->wmask << "/" << r->written;
+        }
         throw std::runtime_error(out.str());
     };
     compare("order", actual.order, expected.order);
