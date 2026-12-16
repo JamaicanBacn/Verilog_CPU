@@ -2,6 +2,8 @@
 
 This repository contains a 32-bit, little-endian RISC-V core and a controller for the Tang Nano 20K's 8 MiB SDRAM. One instruction moves through fetch, decode, execute, memory and writeback at a time. Separate instruction and data ports share a system bus connected to SDRAM and a memory-mapped UART.
 
+[Follow the boot and trap logic line by line](docs/MD32-walkthrough.md) or inspect the [physical 8 MiB SDRAM test and captured results](FPGA_Projects/Gowin/tang_nano_20k/SDRAM-test.md).
+
 ## RTL top modules
 
 The synthesizable entry points and integration wrappers live under [`MD32_CPU/src/CPU/Top`](MD32_CPU/src/CPU/Top).
