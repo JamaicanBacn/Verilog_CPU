@@ -181,6 +181,11 @@ The runner uploads compiled C through the host boot port and samples UART TX. Th
 
 ## Run the tests
 
+All Verilator testbench sources are in [TestBenches/src](MD32_CPU/src/TestBenches/src).
+Shared headers live in [TestBenches/include](MD32_CPU/src/TestBenches/include).
+`Regression.cpp` runs the CPU suites. `BoardTest.cpp` has its own entry point
+and builds separately with the Gowin board model.
+
 Use GNU Make, a C++17 compiler and a Verilator version with `--pins-inout-enables`. The regression was developed with Verilator 5.032.
 
 ### Full RTL regression
@@ -206,7 +211,7 @@ for the tool versions, test flow and limits. This suite runs separately from `ma
 
 ### Phase 3 milestone 2 — RVFI monitor
 
-Run `make -C MD32_CPU/src -j4 RVFI` for the [monitor and CPU tests](MD32_CPU/src/TestBenches/RVFI.cpp).
+Run `make -C MD32_CPU/src -j4 RVFI` for the [monitor and CPU tests](MD32_CPU/src/TestBenches/src/RVFI.cpp).
 The normal RTL regression also runs this suite. The Makefile enables
 `MD32_RVFI` on the standalone Verilator CPU_Core model only. The board
 models and FPGA build keep their original interfaces.

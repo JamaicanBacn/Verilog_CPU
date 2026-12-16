@@ -23,8 +23,8 @@ MODEL_FLAGS_CPU_top := --pins-inout-enables
 MODEL_FLAGS_CPU_rom_top := --pins-inout-enables
 MODELS_LIBS := $(foreach m,$(MODELS),$(MODEL_DIR)/$(m)/V$(m)__ALL.a)
 MODEL_INCLUDES := $(foreach m,$(MODELS),-I$(MODEL_DIR)/$(m))
-TEST_SOURCES := $(sort $(wildcard TestBenches/*.cpp TestBenches/*/*.cpp))
-TEST_OBJECTS := $(patsubst TestBenches/%.cpp,obj_dir/tests/%.o,$(TEST_SOURCES))
+TEST_SOURCES := $(filter-out TestBenches/src/BoardTest.cpp,$(sort $(wildcard TestBenches/src/*.cpp)))
+TEST_OBJECTS := $(patsubst TestBenches/src/%.cpp,obj_dir/tests/src/%.o,$(TEST_SOURCES))
 RUNTIME_OBJECTS := obj_dir/runtime/verilated.o obj_dir/runtime/verilated_threads.o
 VERILATOR_INCLUDES := -isystem "$(VERILATOR_ROOT)/include" \
                       -isystem "$(VERILATOR_ROOT)/include/vltstd"
@@ -56,9 +56,9 @@ lint-$(1):
 endef
 $(foreach m,$(MODELS),$(eval $(call model_rules,$(m))))
 
-obj_dir/tests/%.o: TestBenches/%.cpp Makefile | $(MODELS_LIBS)
+obj_dir/tests/src/%.o: TestBenches/src/%.cpp Makefile | $(MODELS_LIBS)
 	@mkdir -p $(@D)
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -std=c++17 -pthread -MMD -MP -ITestBenches \
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -std=c++17 -pthread -MMD -MP -ITestBenches/include \
 	    $(MODEL_INCLUDES) $(VERILATOR_INCLUDES) -c $< -o $@
 
 obj_dir/runtime/%.o: $(VERILATOR_ROOT)/include/%.cpp Makefile
@@ -77,9 +77,9 @@ clean:
 .PHONY: simulator
 simulator: obj_dir/md32
 
-obj_dir/md32: Simulator/Runner.cpp Simulator/Image.h TestBenches/CpuBoard.h TestBenches/TestSupport.h \
+obj_dir/md32: Simulator/Runner.cpp Simulator/Image.h TestBenches/include/CpuBoard.h TestBenches/include/TestSupport.h \
               $(MODEL_DIR)/CPU_top/VCPU_top__ALL.a $(RUNTIME_OBJECTS)
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -std=c++17 -pthread -ITestBenches \
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -std=c++17 -pthread -ITestBenches/include \
 	    -I$(MODEL_DIR)/CPU_top $(VERILATOR_INCLUDES) $(LDFLAGS) \
 	    $(filter %.cpp %.a %.o,$^) $(LDLIBS) -o $@
 
@@ -89,9 +89,9 @@ BoardBoot:
 	$(MAKE) -C ../../software PROGRAM=board
 	python3 -B $(BOARD)/test_image.py
 	python3 $(BOARD)/image.py ../../software/build/board.bin $(BOARD)/build/test
-	mkdir -p obj_dir/board
+	mkdir -p obj_dir/BoardBoot
 	$(VERILATOR) $(LINT_FLAGS) --pins-inout-enables --cc --exe --build \
-	    --top-module BoardTop --Mdir obj_dir/board -I$(BOARD)/build/test \
-	    -CFLAGS "-I$(abspath TestBenches) -std=c++17" $(RTL) \
-	    $(BOARD)/BoardTop.sv $(BOARD)/ImageRom.sv $(BOARD)/BoardTest.cpp
-	cd $(BOARD)/build/test && $(abspath obj_dir/board/VBoardTop)
+	    --top-module BoardTop --Mdir obj_dir/BoardBoot -I$(BOARD)/build/test \
+	    -CFLAGS "-I$(abspath TestBenches/include) -std=c++17" $(RTL) \
+	    $(BOARD)/BoardTop.sv $(BOARD)/ImageRom.sv $(abspath TestBenches/src/BoardTest.cpp)
+	cd $(BOARD)/build/test && $(abspath obj_dir/BoardBoot/VBoardTop)
