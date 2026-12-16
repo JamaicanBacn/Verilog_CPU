@@ -75,3 +75,21 @@ jobs:
 
       - name: Check RVFI against Spike and exercise mismatch detection
         run: make -j4 differential-test
+
+      - name: Check seeded programs, coverage and deterministic failure replay
+        run: |
+          make -j4 random-test
+          make -j4 coverage
+          make -j4 replay-test
+
+      - name: Require 100 seeds and a million matching RVFI records
+        run: make -j4 stress-test
+
+      - name: Save MS3 coverage and failing programs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: md32-ms3
+          path: MD32_CPU/src/obj_dir/ms3/
+          if-no-files-found: ignore
+          retention-days: 14

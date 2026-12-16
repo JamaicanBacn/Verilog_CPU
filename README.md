@@ -256,6 +256,65 @@ timeout and 125 for mismatches or runner errors. Both differential suites
 run separately from `make test`. CI runs `differential-test` on pushes
 and pull requests. The ACT4 comparison remains a separate local target.
 
+### Phase 3 milestone 3 — randomized differential verification
+
+Run `make spike-setup` once in Debian with the packages listed above.
+The [generator](verification/differential/generate.py) combines directed
+edge cases with seeded RV32IM arithmetic, CSR operations, loads, stores,
+branches and subroutine calls. Some instructions deliberately consume
+the previous result. All code runs on the Verilated core and Spike with
+independent memories. No FPGA or new Python packages are required.
+
+From the repository root, choose a run size or replay one seed.
+
+```sh
+make -j4 random-test
+make -j4 random-test SEED=12345
+make -j4 random-test SEED=12345 ACCEPT=0 FETCH=1 LOAD=1 STORE=1
+make -j4 coverage
+make -j4 replay-test
+make -j4 stress-test
+```
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `SEED` | 32 for random and stress, 0 for coverage | First unsigned 32-bit seed. An explicit seed selects one quick run. Stress always runs 100 consecutive seeds with wraparound. |
+| `BLOCKS` | 512 quick, 10000 stress | Number of generated blocks per seed, from 9 to 50000. Some blocks contain several instructions. |
+| `ACCEPT` | 20 | Maximum extra cycles before accepting a request, starting at zero. The runner checks that stalled requests stay stable. |
+| `FETCH`, `LOAD`, `STORE` | 10, 100, 100 | Maximum response latencies in clocks, each starting at one. Error responses use the same delays. |
+| `MAX_CYCLES` | 10000000 | Clock limit per seed. The driver also applies a 120-second timeout per subprocess. |
+
+Quick runs use four seeds unless one is selected. Each program takes
+nine deliberately placed traps in randomized order, including loads,
+stores and instruction fetches to unmapped addresses. Its handler reads
+`mcause` and resumes through `mret`. Each cause must occur exactly once.
+
+**Reading the report.** Open `MD32_CPU/src/obj_dir/ms3/<target>.json`.
+The [coverage checker](verification/differential/functional.py) counts
+only executed records that matched Spike. It requires all 57 supported
+instruction types, nine synchronous exception causes, both outcomes for
+six branches, all four read and write lanes, seven dependency patterns,
+eight arithmetic boundary cases and all 32 register numbers in each
+operand position. Destination x0 means a discarded write. These are
+functional coverage goals for the current core. They do not measure RTL
+line coverage or prove correctness for every possible input.
+
+**Replaying a failure.** Each failed seed gets its own `failure-*` directory
+under `obj_dir/ms3`. Run the command in `replay.txt` from the repository
+root. The directory preserves settings, assembly, build products, matched
+records and the diagnostic log. A comparison mismatch includes both RVFI
+snapshots and up to 16 preceding matching instructions. Append `WAVE=1`
+to the replay command for a separate VCD-enabled build. A successful
+replay writes `seed-<seed>.vcd` under `obj_dir/ms3`. A failed replay
+keeps `trace.vcd` in its failure directory. Large runs can produce large
+waveforms, so tracing is limited to one seed.
+
+CI runs the four MS3 targets on pushes and pull requests and retains
+reports and failure files in the `md32-ms3` artifact for 14 days.
+For the full local suite, also run `make architecture-setup` once and
+then `make -j4 test-all`. This includes both ACT4 paths and board
+simulation. It does not program a physical board.
+
 ### Individual suites
 
 Replace `MachineTrap` with any Make target in the table. From PowerShell, prefix the command with `wsl -d Debian --`.
