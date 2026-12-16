@@ -133,6 +133,13 @@ From PowerShell, start the same command in Debian WSL.
 wsl -d Debian -- make -C MD32_CPU/src -j4 lint test
 ```
 
+### Phase 3 milestone 1
+
+From the repository root in Debian WSL, run `make architecture-setup` once,
+then `make -j4 architecture-test` after RTL changes. From PowerShell prefix
+each command with `wsl -d Debian --`. See [architecture verification](verification/architecture/README.md)
+for the tool versions, test flow and limits. This suite runs separately from `make test`.
+
 ### Individual suites
 
 Replace `MachineTrap` with any Make target in the table. From PowerShell, prefix the command with `wsl -d Debian --`.
@@ -143,6 +150,7 @@ make -C MD32_CPU/src -j4 MachineTrap
 
 | Make target | What it checks |
 | --- | --- |
+| `architecture-test` (repository root) | Runs MachineTrap and 54 Sail-checked ACT4 programs on the Verilated MD32 SoC for RV32I, M, Zicsr and Zifencei. |
 | `ProgramCounter` | Sequential stepping, halt, redirects, reset priority, and address wraparound. |
 | `BTB` | Branch target hits and misses, tag collisions, updates, invalidation, and reset. |
 | `InstructionDecoder` | Register fields, control signals, integer and M-extension operations, and reserved encodings. |

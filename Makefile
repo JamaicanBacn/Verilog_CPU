@@ -3,6 +3,15 @@ PROGRAM ?= hello_world
 MAX_CYCLES ?= 10000000
 SIM := $(CPU)/obj_dir/md32
 
+# ACT4 has its own pinned compiler and reference model in Debian's home.
+.PHONY: architecture-setup architecture-test
+architecture-setup:
+	python3 verification/architecture/setup.py
+
+architecture-test: simulator
+	$(MAKE) -C $(CPU) MachineTrap
+	python3 verification/architecture/run.py $(SIM) $(MAX_CYCLES)
+
 .PHONY: run simulator software test
 run: simulator
 ifndef IMAGE
