@@ -51,7 +51,7 @@
   "MULTIJUMP_MODE": "Single",
   "MULTIJUMP_SPI_FLASH_ADDRESS": "000000",
   "Map_Option": "1",
-  "Max_Fanout": 1000,
+  "Max_Fanout": 64,
   "Multi_Boot": true,
   "Netlist_Hierarchy": true,
   "OUTPUT_BASE_NAME": "md32",

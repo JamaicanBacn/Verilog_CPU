@@ -1,6 +1,6 @@
 # MD32 on the Tang Nano 20K
 
-The Tcl project targets GW2AR-LV18QN88C8/I7. It uses the 27 MHz oscillator directly, a synchronous reset sequencer, the built-in SDRAM pads and the onboard USB serial bridge. The original eight-word CPU_rom_top smoke test remains available separately.
+The Tcl project targets GW2AR-18C (GW2AR-LV18QN88C8/I7, JTAG ID 0x0000081B). It uses the 27 MHz oscillator directly, a synchronous reset sequencer, the built-in SDRAM pads and the onboard USB serial bridge. The original eight-word CPU_rom_top smoke test remains available separately.
 
 ## Open in Gowin IDE
 
@@ -26,8 +26,8 @@ Each build replaces the previous output. Use only a successful build. The bitstr
 ## Board bring-up
 
 1. Connect one Tang Nano 20K by USB. Confirm the device and serial port in Windows. Open its terminal at 115200 baud, 8 data bits, no parity, one stop bit and no flow control.
-2. In Gowin Programmer choose GW2AR-18 and SRAM Program and Verify with the generated file. Alternatively run `./FPGA_Projects/Gowin/tang_nano_20k/program.ps1 -Confirm` from PowerShell at the repository root. This loads volatile SRAM. Power cycling restores the previous flash image.
-3. Press KEY1 to reset. With the board diagnostic expect `MD32 SDRAM OK KEY2=0`. Hold KEY2 through another KEY1 reset and expect `MD32 SDRAM OK KEY2=1`. This checks one word per bank, not all 8 MiB. Check the UART message as well as the LEDs.
+2. In Gowin Programmer choose GW2AR-18C and SRAM Program and Verify with the generated file. Alternatively run `./FPGA_Projects/Gowin/tang_nano_20k/program.ps1 -Confirm` from PowerShell at the repository root. If readback fails, use SRAM Program or pass `-SkipReadback` and verify operation over UART. This loads volatile SRAM. Power cycling restores the previous flash image.
+3. Both buttons measure low at rest and high when pressed. Hold S1 (pin 88) to reset and release it to boot. S2 (pin 87) is sampled once during startup. With the board diagnostic expect `MD32 SDRAM OK KEY2=0`. Hold KEY2 through another KEY1 reset and expect `MD32 SDRAM OK KEY2=1`. This checks one word per bank, not all 8 MiB. Check the UART message as well as the LEDs.
 4. For the separate Hello World image expect `Hello, World!`. After main returns the CPU stays in the startup loop.
 
 LEDs 0–5 are active low and normally show heartbeat, SDRAM initialized, loader handoff, retirement activity, TX activity and fatal fault. The last two activity indicators are stretched for visibility. GPIO direction bits select software control per LED. The diagnostic overrides LED 0 with the sampled KEY2 state. A fatal fault always lights LED 5.
@@ -39,7 +39,7 @@ LEDs 0–5 are active low and normally show heartbeat, SDRAM initialized, loader
 | Gowin 1.9.12.03 build | Logic | Registers | Block RAM | Worst setup | Worst hold |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Original CPU_rom_top, internal baseline | 6151 | 2338 | 0 | — | — |
-| BoardTop, Hello World | 6327 | 2447 | 1 | 0.811 ns | 0.337 ns |
-| BoardTop, board diagnostic | 6387 | 2447 | 1 | 0.568 ns | 0.326 ns |
+| BoardTop, Hello World (previous target) | 6327 | 2447 | 1 | 0.811 ns | 0.337 ns |
+| BoardTop, GW2AR-18C diagnostic | 6448 | 2491 | 1 | 0.408 ns | 0.319 ns |
 
-The diagnostic used 31% of logic, 16% of registers and 1 of 46 BSRAM blocks. Gowin reported 58.864 MHz for internal sys_clk paths. Keep the design at 27 MHz. The tightest setup path runs from reset release to SDRAM bank select. PR1014 warns about generic routing on the clock input even though the distribution network uses a primary clock. Both clocks met the supplied constraints. Confirm reset, SDRAM reliability and serial output on silicon before relying on these estimates. CI runs the board simulation, not proprietary place-and-route.
+The diagnostic used 32% of logic, 16% of registers and 1 of 46 BSRAM blocks. Gowin reported 41.056 MHz for internal sys_clk paths. Keep the design at 27 MHz. The tightest setup path runs from reset release to SDRAM data mask DQM3. PR1014 warns about generic routing on the clock input even though the distribution network uses a primary clock. Both clocks met the supplied constraints. The hardware diagnostic printed `MD32 SDRAM OK KEY2=1` and `MD32 SDRAM OK KEY2=0` over UART after separate S1 resets. Extended SDRAM reliability remains untested. CI runs the board simulation, not proprietary place-and-route.

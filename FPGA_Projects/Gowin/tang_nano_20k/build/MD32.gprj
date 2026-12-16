@@ -3,7 +3,7 @@
 <Project>
     <Template>FPGA</Template>
     <Version>5</Version>
-    <Device name="GW2AR-18" pn="GW2AR-LV18QN88C8/I7">gw2ar18-000</Device>
+    <Device name="GW2AR-18C" pn="GW2AR-LV18QN88C8/I7">gw2ar18c-000</Device>
     <FileList>
         <File path="../../../../MD32_CPU/src/CPU/Control/BootLoader.v" type="file.verilog" enable="1"/>
         <File path="../../../../MD32_CPU/src/CPU/Control/BootRom.v" type="file.verilog" enable="1"/>

@@ -8,19 +8,20 @@ int main() {
     Checks t("BoardBoot");
     CpuBoard<VBoardTop> board(t, context);
     auto& dut = board.dut;
-    dut.uart_rx = dut.reset_n = 1;
+    dut.uart_rx = 1;
+    dut.reset_btn = 0;
     dut.sys_clk = 0;
     dut.IO_sdram_dq = 0;
     dut.eval();
 
     // Boot from power-on initialization, then use the actual reset button.
     for (unsigned press : {0u, 1u}) {
-        dut.key_n = !press;
+        dut.key_btn = press;
         if (press) {
-            dut.reset_n = 0;
+            dut.reset_btn = 1;
             for (int i = 0; i < 16; ++i) board.step();
             t.equal("reset clears status", dut.led, 63);
-            dut.reset_n = 1;
+            dut.reset_btn = 0;
         }
         board.step(); // Clock the UART into its idle state during reset.
         board.transfers.clear();

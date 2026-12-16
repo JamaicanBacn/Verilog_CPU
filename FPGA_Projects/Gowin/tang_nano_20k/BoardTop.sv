@@ -1,22 +1,22 @@
 `include "image.vh"
 
-// KEY1 is active low. Start in reset even with the button released.
+// KEY1 is active high. Start in reset even with the button released.
 // The synchronizer and shift register keep release on a clock edge.
 module ResetController (
-    input wire clk, button_n,
+    input wire clk, button_pressed,
     output wire reset
 );
 reg [1:0] sync = 0;
 reg [7:0] release_pipe = 0;
 always @(posedge clk) begin
-    sync <= {sync[0], button_n};
+    sync <= {sync[0], !button_pressed};
     release_pipe <= sync[1] ? {release_pipe[6:0], 1'b1} : 0;
 end
 assign reset = !release_pipe[7];
 endmodule
 
 module BoardTop (
-    input wire sys_clk, reset_n, key_n,
+    input wire sys_clk, reset_btn, key_btn,
     output wire [5:0] led,
     input wire uart_rx,
     output wire uart_tx,
@@ -31,7 +31,7 @@ wire reset, fault, retired, boot_valid, boot_ready, boot_start;
 wire [31:0] boot_data;
 wire [5:0] gpio_out, gpio_dir;
 
-ResetController startup_reset (.clk(sys_clk), .button_n(reset_n), .reset(reset));
+ResetController startup_reset (.clk(sys_clk), .button_pressed(reset_btn), .reset(reset));
 ImageRom #(.WORDS(`IMAGE_WORDS)) image (
     .clk(sys_clk), .reset(reset), .ready(boot_ready),
     .valid(boot_valid), .start(boot_start), .data(boot_data)
@@ -39,7 +39,7 @@ ImageRom #(.WORDS(`IMAGE_WORDS)) image (
 
 CPU_top cpu (
     .sys_clk(sys_clk), .reset(reset), .fault(fault), .retired(retired),
-    .gpio_in({5'b0, !key_n}), .gpio_out(gpio_out), .gpio_dir(gpio_dir),
+    .gpio_in({5'b0, key_btn}), .gpio_out(gpio_out), .gpio_dir(gpio_dir),
     .uart_rx(uart_rx), .uart_tx(uart_tx),
     .boot_valid(boot_valid), .boot_data(boot_data),
     .boot_ready(boot_ready), .boot_start(boot_start),
