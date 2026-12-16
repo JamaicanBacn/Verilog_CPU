@@ -1,0 +1,26 @@
+[tasks]
+z3
+cvc5
+
+[options]
+mode prove
+depth 2
+timeout 90
+
+[engines]
+z3: smtbmc z3
+cvc5: smtbmc cvc5
+
+[script]
+read -formal -sv -DRISCV_FORMAL_XLEN=32 -DRISCV_FORMAL_ILEN=32 Basic_ALU.v RegFile.v insn_add.v smoke.sv
+prep -top md32_formal_smoke -flatten
+memory_map
+opt
+
+[files]
+Macros/Datapath/ExecutionControls.vh MD32_CPU/src/Macros/Datapath/ExecutionControls.vh
+Macros/ISA/InstructionFields.vh MD32_CPU/src/Macros/ISA/InstructionFields.vh
+MD32_CPU/src/CPU/EX_stage/Basic_ALU.v
+MD32_CPU/src/CPU/Decode_stage/RegFile.v
+$HOME/.local/share/md32/riscv-formal/insns/insn_add.v
+verification/formal/smoke.sv

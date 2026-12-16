@@ -16,7 +16,8 @@ apt-get update
 apt-get install -y --no-install-recommends ca-certificates git gettext-base \
     build-essential make g++ pkg-config python3 verilator \
     gcc-riscv64-unknown-elf binutils-riscv64-unknown-elf \
-    device-tree-compiler libboost-regex-dev libboost-system-dev
+    device-tree-compiler libboost-regex-dev libboost-system-dev \
+    yosys z3 cvc5
 ```
 
 | Packages | Purpose |
@@ -25,17 +26,19 @@ apt-get install -y --no-install-recommends ca-certificates git gettext-base \
 | `build-essential`, `make`, `g++`, `pkg-config`, `python3`, `verilator` | Native build tools, simulator generation and test scripts |
 | `gcc-riscv64-unknown-elf`, `binutils-riscv64-unknown-elf` | Assemble, link and inspect RV32 bare-metal programs using the ILP32 ABI |
 | `device-tree-compiler`, `libboost-regex-dev`, `libboost-system-dev` | Spike build dependencies |
+| `yosys`, `z3`, `cvc5` | RTL synthesis, Yosys SMTBMC and two independent solvers for the MS4 formal checks |
 
 ### Reference models and downloaded tools
 
 ```sh
 make architecture-setup
 make spike-setup
+make formal-setup
 make -j4 spike-test
 make -j4 architecture-test
 ```
 
-The two setup targets download into `~/.local/share/md32`. The first
+The setup targets download into `~/.local/share/md32`. The first
 Spike build compiles many instruction handlers, including extensions MD32
 does not implement. Set `JOBS=8 make spike-setup` to use eight build jobs.
 
@@ -43,6 +46,24 @@ does not implement. Set `JOBS=8 make spike-setup` to use eight build jobs.
 | --- | --- |
 | [architecture-setup](verification/architecture/setup.py) | ACT4 revision `718c33f2`, uv 0.13.16, Sail RISC-V 0.17.1, xPack RISC-V GCC 15.2.0-1 and the [locked ACT Python environment](https://github.com/riscv/riscv-arch-test/blob/718c33f2b536fd35c3b4096c294e84c96cad48d0/uv.lock) |
 | [spike-setup](verification/spike/setup.sh) | Spike revision `129eaa19` with Berkeley SoftFloat 3 revision `afdc157e`, native libraries and headers. Run `~/.local/share/md32/spike/bin/spike --help` directly. |
+| [formal-setup](verification/formal/setup.sh) | SymbiYosys v0.52 in `~/.local/bin` and RISC-V Formal revision `c992aa61`. Runs the setup proofs with Z3 and cvc5. |
+
+### Phase 3 milestone 4 — formal toolchain
+
+On an existing Debian installation, run these commands from PowerShell
+in the repository root. The first command installs the system packages.
+The second installs the pinned tools as your normal WSL user and tests them.
+
+```powershell
+wsl -d Debian -u root -- make formal-packages
+wsl -d Debian -- make formal-setup
+```
+
+Run `make formal-test` in Debian to repeat the proofs offline. Both
+solvers check the MD32 ADD result against RISC-V Formal and check x0,
+reset and writes on both register-file read ports. See the
+[formal setup guide](verification/formal/README.md) for package versions,
+paths and proof scope. The formal checks run separately from `make test-all`.
 
 The ACT environment contains `act`, `annotated-doc`, `annotated-types`,
 `attrs`, `covergroupgen`, `ctpgen`, `jsonschema`, `jsonschema-specifications`,

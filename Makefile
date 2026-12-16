@@ -8,6 +8,18 @@ SIM := $(CPU)/obj_dir/md32
 architecture-setup:
 	python3 verification/architecture/setup.py
 
+# Debian packages are system-wide. Install the pinned tools as the WSL user.
+.PHONY: formal-packages formal-setup formal-test
+formal-packages:
+	bash verification/formal/setup.sh --packages
+
+formal-setup:
+	bash verification/formal/setup.sh
+	$(MAKE) formal-test
+
+formal-test:
+	"$(HOME)/.local/bin/sby" -t verification/formal/smoke.sby
+
 architecture-test: simulator
 	$(MAKE) -C $(CPU) MachineTrap
 	python3 verification/architecture/run.py $(SIM) $(MAX_CYCLES)
