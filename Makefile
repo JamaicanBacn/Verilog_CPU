@@ -46,6 +46,11 @@ differential-test:
 	$(CPU)/obj_dir/comparator-test
 	python3 verification/differential/regression.py $(DIFF)
 
+.PHONY: ipc-test
+ipc-test:
+	$(MAKE) $(DIFF_BUILD) obj_dir/differential
+	python3 -B verification/differential/throughput.py $(DIFF)
+
 differential-architecture-test:
 	$(MAKE) $(DIFF_BUILD) obj_dir/differential
 	python3 verification/architecture/run.py $(DIFF) $(MAX_CYCLES)
@@ -70,6 +75,7 @@ test-all:
 	$(MAKE) test
 	$(MAKE) spike-test
 	$(MAKE) differential-test
+	$(MAKE) ipc-test
 	$(MAKE) architecture-test
 	$(MAKE) differential-architecture-test
 	$(MAKE) replay-test

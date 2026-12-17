@@ -32,7 +32,7 @@ module ExecuteStage (
     input wire [1:0] alu_input1_select, alu_input2_select,
     input wire [31:0] alu_input1, alu_input2,
     output wire [31:0] ALU_output, selected_input1, store_data,
-    output wire zero, busy
+    output wire zero, busy, multicycle
 );
 
 assign selected_input1 = alu_input1_select == `FWD_NONE ? alu_input1_base : alu_input1;
@@ -53,6 +53,7 @@ wire div = aluop == `DIV_OP || aluop == `DIVU_OP ||
 wire mul_busy, div_busy;
 wire [31:0] basic_result, mul_result, div_result;
 
+assign multicycle = mul || div;
 assign busy = mul_busy || div_busy;
 // A multicycle instruction keeps its operation selected until its result is consumed.
 assign ALU_output = mul_busy ? mul_result : div_busy ? div_result :
