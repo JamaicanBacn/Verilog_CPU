@@ -3,7 +3,7 @@ module PipelineController (
     input wire i_req_ready, instruction_response_available, i_rsp_error,
     input wire d_req_ready, data_response_available, d_rsp_error,
     input wire ifid_bubble, ex_bubble, mem_bubble, wb_bubble, load_use,
-    input wire memory_in_decode, memory_in_execute, memory_access, misaligned, alu_busy,
+    input wire memory_in_decode, memory_in_execute, memory_access, misaligned, multicycle, alu_busy,
     input wire decode_bubble, branch_taken, target_unaligned,
 
     output wire branch_redirect, pc_enable, idex_enable, exmem_enable, memwb_enable,
@@ -24,8 +24,9 @@ wire wb_ready = !reset && (wb_bubble || retire);
 
 
 // MEM holds a load or store through request acceptance and response.
-assign data_misaligned = !mem_bubble && memory_access && misaligned;
-assign d_req_valid = !reset && !mem_bubble && memory_access && !misaligned && !data_pending;
+assign data_misaligned = wb_bubble && !mem_bubble && memory_access && misaligned;
+// Keep each data transaction separate from the previous RVFI retirement.
+assign d_req_valid = wb_bubble && !reset && !mem_bubble && memory_access && !misaligned && !data_pending;
 assign d_rsp_ready = data_pending && wb_ready;
 wire data_response = d_rsp_ready && data_response_available;
 assign data_error = data_response && d_rsp_error;
@@ -35,7 +36,9 @@ wire mem_ready = mem_bubble || memwb_enable;
 
 // EX starts once and holds its result if MEM is occupied.
 assign start = !reset && !ex_bubble && !ex_started;
-wire ex_done = !ex_bubble && ex_started && !alu_busy;
+// Combinational results can leave on the start edge. MUL/DIV must first
+// launch, since busy is still low before their first clock.
+wire ex_done = !ex_bubble && (!multicycle || (ex_started && !alu_busy));
 // Wait for older instructions to retire before taking a synchronous trap.
 wire older_drained = mem_bubble && wb_bubble;
 wire bad_target = branch_taken && target_unaligned;
@@ -118,7 +121,7 @@ always @(posedge sys_clk) begin
         else if (d_rsp_ready && data_response_available)
             data_pending <= 1'b0;
 
-        ex_started <= start || (ex_started && !exmem_enable);
+        ex_started <= (start || ex_started) && !exmem_enable;
         system_pending <= decode && decode_oldest && system_valid;
     end
 end

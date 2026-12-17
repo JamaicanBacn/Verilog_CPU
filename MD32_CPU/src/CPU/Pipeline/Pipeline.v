@@ -46,7 +46,7 @@ wire [4:0] ex_rd, ex_op;
 wire [1:0] ex_src;
 wire ex_load, ex_store, ex_write, ex_branch;
 wire [31:0] alu_result, store_data;
-wire alu_busy, branch_taken;
+wire multicycle, alu_busy, branch_taken;
 
 wire [31:0] alu_input1, alu_input2, selected_input1;
 wire [1:0] alu_input1_select, alu_input2_select;
@@ -146,7 +146,7 @@ ExecuteStage execute_stage (
     .alu_input2_select(start ? alu_input2_select : `FWD_NONE),
     .alu_input1(alu_input1), .alu_input2(alu_input2),
     .selected_input1(selected_input1), .store_data(store_data),
-    .ALU_output(alu_result), .zero(), .busy(alu_busy)
+    .ALU_output(alu_result), .zero(), .multicycle(multicycle), .busy(alu_busy)
 );
 
 BranchDecisionUnit branch_unit (
@@ -197,7 +197,7 @@ PipelineController controller (
     .system_valid(system_valid), .i_req_ready(i_req_ready), .instruction_response_available(instruction_response_available),
     .i_rsp_error(i_rsp_error), .d_req_ready(d_req_ready), .data_response_available(data_response_available),
     .d_rsp_error(d_rsp_error), .memory_access(memory_access), .misaligned(misaligned),
-    .alu_busy(alu_busy), .decode_bubble(decode_bubble), .branch_taken(branch_taken),
+    .multicycle(multicycle), .alu_busy(alu_busy), .decode_bubble(decode_bubble), .branch_taken(branch_taken),
     .memory_in_decode(!ifid_bubble && (decode_load || decode_store)),
     .memory_in_execute(ex_load || ex_store),
     .branch_redirect(branch_redirect), .request_held(request_held),
