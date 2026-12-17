@@ -35,7 +35,7 @@ module CPUCore #(
 
     output wire i_req_valid,
     output wire [31:0] i_req_addr,
-    input wire i_req_ready, i_rsp_valid, i_rsp_error,
+    input wire i_req_ready, instruction_response_available, i_rsp_error,
     input wire [31:0] i_rsp_rdata,
     output wire i_rsp_ready,
 
@@ -51,15 +51,16 @@ wire system_valid, system_writeback, system_redirect;
 wire [31:0] system_pc, csr_rdata;
 wire execute_system, retire, mem_store;
 wire fetch_error, decode_error, target_misaligned, data_misaligned, data_error;
-wire [31:0] pc, instruction, decode_a, branch_target, mem_address;
-wire fetched, mem_redirect, wb_write, wb_load;
-wire [31:0] decode_b, wb_load_data, wb_result;
+wire [31:0] trap_pc, instruction, decode_a, branch_target, mem_address;
+wire wb_redirect, wb_write, wb_load;
+wire [31:0] trace_pc, trace_instruction, trace_a, trace_b, wb_target;
+wire [31:0] wb_load_data, wb_result;
 wire [4:0] decode_rd, wb_rd;
 
 Pipeline #(.RESET_VECTOR(RESET_VECTOR)) pipeline (
     .sys_clk(sys_clk), .reset(reset), .fault(fault),
     .i_req_valid(i_req_valid), .i_req_addr(i_req_addr), .i_req_ready(i_req_ready),
-    .i_rsp_valid(i_rsp_valid), .i_rsp_error(i_rsp_error), .i_rsp_rdata(i_rsp_rdata),
+    .instruction_response_available(instruction_response_available), .i_rsp_error(i_rsp_error), .i_rsp_rdata(i_rsp_rdata),
     .i_rsp_ready(i_rsp_ready), .d_req_valid(d_req_valid), .d_req_write(d_req_write),
     .d_req_addr(d_req_addr), .d_req_wdata(d_req_wdata), .d_req_wstrb(d_req_wstrb),
     .d_req_ready(d_req_ready), .data_response_available(data_response_available), .d_rsp_error(d_rsp_error),
@@ -68,17 +69,18 @@ Pipeline #(.RESET_VECTOR(RESET_VECTOR)) pipeline (
     .csr_rdata(csr_rdata), .execute_system(execute_system), .retire(retire),
     .mem_store(mem_store), .fetch_error(fetch_error), .decode_error(decode_error),
     .target_misaligned(target_misaligned), .data_misaligned(data_misaligned), .data_error(data_error),
-    .pc(pc), .instruction(instruction), .decode_a(decode_a),
-    .branch_target(branch_target), .mem_address(mem_address), .fetched(fetched),
-    .mem_redirect(mem_redirect), .wb_write(wb_write), .wb_load(wb_load),
-    .decode_b(decode_b), .wb_load_data(wb_load_data), .wb_result(wb_result),
+    .trap_pc(trap_pc), .instruction(instruction), .decode_a(decode_a),
+    .branch_target(branch_target), .mem_address(mem_address),
+    .trace_pc(trace_pc), .trace_instruction(trace_instruction),
+    .trace_a(trace_a), .trace_b(trace_b), .wb_target(wb_target),
+    .wb_redirect(wb_redirect), .wb_write(wb_write), .wb_load(wb_load),
+    .wb_load_data(wb_load_data), .wb_result(wb_result),
     .decode_rd(decode_rd), .wb_rd(wb_rd)
 );
 
 MachineTrap machine (
     .clk(sys_clk), .reset(reset), .execute(execute_system), .retire(retire), .retired(retired),
-    // The PC stays on this instruction from fetch through retirement.
-    .instruction(instruction), .instruction_pc(pc), .rs1_value(decode_a),
+    .instruction(instruction), .instruction_pc(trap_pc), .rs1_value(decode_a),
     .fetch_error(fetch_error), .decode_error(decode_error), .target_misaligned(target_misaligned),
     .data_misaligned(data_misaligned), .data_error(data_error), .branch_target(branch_target),
     .data_address(mem_address), .data_store(mem_store),
@@ -93,17 +95,14 @@ MachineTrap machine (
 RVFI_Monitor monitor (
     .clk(sys_clk),
     .rst_n(!reset),
-    .pc(pc),
-    .i_rsp_valid(i_rsp_valid),
-    .i_rsp_ready(i_rsp_ready),
-    .i_rsp_error(i_rsp_error),
-    .fetched(fetched),
-    .instruction(instruction),
-    .decode_a(decode_a),
-    .decode_b(decode_b),
+    .pc(trace_pc),
+    .fetch_error(fetch_error),
+    .instruction(trace_instruction),
+    .operand_a(trace_a),
+    .operand_b(trace_b),
     .decode_rd(decode_rd),
-    .branch_target(branch_target),
-    .mem_redirect(mem_redirect),
+    .branch_target(wb_target),
+    .wb_redirect(wb_redirect),
     .d_req_valid(d_req_valid),
     .d_req_ready(d_req_ready),
     .d_req_write(d_req_write),

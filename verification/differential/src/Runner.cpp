@@ -66,16 +66,16 @@ struct Bus {
 
     void cycle(VCPUCore& c) {
         c.i_req_ready = c.d_req_ready = 0;
-        c.i_rsp_valid = instruction && remaining == 1;
+        c.instruction_response_available = instruction && remaining == 1;
         c.data_response_available = data && remaining == 1;
-        c.i_rsp_error = c.i_rsp_valid && error;
+        c.i_rsp_error = c.instruction_response_available && error;
         c.d_rsp_error = c.data_response_available && error;
         // Poison idle cycles so sampling a response early cannot succeed by accident.
-        c.i_rsp_rdata = c.i_rsp_valid ? word : 0xdeadbeef;
+        c.i_rsp_rdata = c.instruction_response_available ? word : 0xdeadbeef;
         c.d_rsp_rdata = c.data_response_available ? word : 0xbad0cafe;
         c.sys_clk = 0;
         c.eval();
-        if ((c.i_rsp_valid && !c.i_rsp_ready) || (c.data_response_available && !c.d_rsp_ready))
+        if ((c.instruction_response_available && !c.i_rsp_ready) || (c.data_response_available && !c.d_rsp_ready))
             throw std::runtime_error("Core did not accept its pending response");
         const bool requesting = c.i_req_valid || c.d_req_valid;
         if (requesting && (remaining || (c.i_req_valid && c.d_req_valid)))
@@ -180,6 +180,7 @@ int main(int argc, char** argv) try {
     bus.cycle(cpu);
     cpu.reset = 0;
 
+    uint32_t expected_pc = cpu.i_req_addr;
     uint64_t records = 0, traps = 0, elapsed = 0;
     for (uint64_t cycle = 0; cycle < max_cycles; ++cycle) {
         bus.cycle(cpu);
@@ -201,8 +202,10 @@ int main(int argc, char** argv) try {
         elapsed = 0;
         ++records;
         traps += trace.trap;
-        if (!cpu.i_req_valid || cpu.i_req_addr != trace.next)
-            throw std::runtime_error("Next fetch disagrees with RVFI");
+        // Speculative fetch may already be several instructions ahead.
+        if (trace.pc != expected_pc)
+            throw std::runtime_error("Retirement PC disagrees with previous RVFI next PC");
+        expected_pc = trace.next;
         // Wait for the exit store itself to retire before accepting success.
         if (bus.exiting) {
             if (trace.address != image::exit_address || trace.wmask != 15 ||

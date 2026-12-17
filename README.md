@@ -97,7 +97,7 @@ Start with [CPUCore](MD32_CPU/src/CPU/Top/CPUCore.v) for the processor, the [pip
 | --- | --- |
 | [`CPUCore`](MD32_CPU/src/CPU/Top/CPUCore.v) | Board-independent CPU with separate instruction and data ports and a configurable reset vector. |
 | [`Pipeline`](MD32_CPU/src/CPU/Pipeline/Pipeline.v) | Connects the five stages, pipeline registers, hazard detector and forwarding unit. |
-| [`PipelineController`](MD32_CPU/src/CPU/Pipeline/PipelineController.v) | Sequences one instruction through fetch, execution, memory waits and retirement. |
+| [`PipelineController`](MD32_CPU/src/CPU/Pipeline/PipelineController.v) | Controls stage readiness, stalls, EX redirects and outstanding bus requests. |
 | [`CPUTop`](MD32_CPU/src/SoC/CPUTop.v) | CPU, system bus, UART and SDRAM controller with a host boot port. |
 | [`CPURomTop`](MD32_CPU/src/SoC/CPURomTop.v) | CPU and SDRAM controller that boot from the onboard program. |
 | [`DecodeStage`](MD32_CPU/src/CPU/Pipeline/Decode/DecodeStage.v) | Connects instruction decode, immediate generation, and the integer register file. |
@@ -118,7 +118,7 @@ Start with [CPUCore](MD32_CPU/src/CPU/Top/CPUCore.v) for the processor, the [pip
 | SDRAM | The controller initializes the chip, schedules refreshes, and issues single-word reads and writes with CAS latency two. The pin wrapper uses the opposite phase of the system clock for SDRAM command sampling. |
 | Machine-mode traps | `ECALL`, `EBREAK`, illegal instructions, misaligned targets and data accesses, and instruction or data access faults enter the software handler. `MRET` returns to the saved PC. |
 | Fault indication | A failed SDRAM upload or an invalid internal CPU state asserts `fault` until reset. SDRAM refresh continues. |
-| Standalone pipeline control | The branch target buffer, forwarding unit and hazard detector have unit tests. The top resolves branches and completes writeback before fetching the next instruction, so it does not need prediction or forwarding. |
+| Pipeline control | Sequential fetch overlaps execution. Taken branches and jumps redirect in EX and flush younger instructions. The core forwards operands and discards stale fetch responses. The BTB is tested separately. |
 
 The current bare-metal target is RV32IM with `Zicsr` and `Zifencei` in machine mode. Linux with virtual memory needs additional CPU and platform features, including atomics, supervisor and user modes, interrupts, and Sv32 address translation.
 
@@ -245,8 +245,8 @@ trap gets one order number, starting at zero. A fetch fault reports the
 faulting PC and a zero instruction word. The first handler record sets
 `rvfi_intr`. Memory addresses use the aligned word base and byte masks
 select the active lanes. Failed accesses report a trap with zero masks.
-The monitor assumes a single instruction in flight and one outstanding
-data request. It does not implement optional CSR or bus-fault trace channels.
+The pipeline carries instruction PCs and operands to retirement. The monitor
+tracks one outstanding data request. It does not implement optional CSR or bus-fault trace channels.
 
 ### Differential testing with Spike
 
@@ -380,7 +380,7 @@ make -C MD32_CPU/src -j4 MachineTrap
 | `CPUTop` | Host boot handshake and SDRAM handoff, all load and store sizes, SDRAM row crossing, `FENCE`, and execution of rewritten code after `FENCE.I`. |
 | `CPURomTop` | Boot from reset without a host upload and a fresh SDRAM write of `42` to `0x104` on both boots. |
 | `MachineTrap` | Precise exceptions and `MRET` recovery, all CSR instruction forms, read-only CSR protection, and cycle and retirement counters. |
-| `RVFI` | Checks the standalone monitor and traced CPUCore for instruction order, register effects, control flow, memory stalls, byte lanes and exceptions. |
+| `RVFI` | Checks the standalone monitor and traced CPUCore for instruction order, register effects, EX redirects, wrong-path responses, memory stalls, byte lanes and exceptions. |
 | `Gpio` | Input synchronization, output and direction registers, reset, byte enables, invalid writes and held responses. |
 | `BoardBoot` | ROM conversion and limits, booting compiled C twice, SDRAM banks, GPIO, reset, diagnostic LEDs and UART frames. |
 | `Uart` | 8N1 transmit and receive timing, register access, stalls, overrun and framing errors. |

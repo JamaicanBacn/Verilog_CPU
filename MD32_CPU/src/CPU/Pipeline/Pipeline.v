@@ -1,3 +1,4 @@
+`include "./Macros/Datapath/ExecutionControls.vh"
 `include "./Macros/ISA/InstructionFields.vh"
 
 module Pipeline #(parameter [31:0] RESET_VECTOR = 0) (
@@ -5,7 +6,7 @@ module Pipeline #(parameter [31:0] RESET_VECTOR = 0) (
     output wire fault,
     output wire i_req_valid,
     output wire [31:0] i_req_addr,
-    input wire i_req_ready, i_rsp_valid, i_rsp_error,
+    input wire i_req_ready, instruction_response_available, i_rsp_error,
     input wire [31:0] i_rsp_rdata,
     output wire i_rsp_ready,
 
@@ -19,14 +20,16 @@ module Pipeline #(parameter [31:0] RESET_VECTOR = 0) (
     input wire [31:0] system_pc, csr_rdata,
     output wire execute_system, retire, mem_store,
     output wire fetch_error, decode_error, target_misaligned, data_misaligned, data_error,
-    output wire [31:0] pc, instruction, decode_a, branch_target, mem_address,
+    output wire [31:0] trap_pc, instruction, decode_a, branch_target, mem_address,
     // Observation signals for the optional retirement monitor.
-    output wire fetched, mem_redirect, wb_write, wb_load,
-    output wire [31:0] decode_b, wb_load_data, wb_result,
+    output wire wb_redirect, wb_write, wb_load,
+    output wire [31:0] trace_pc, trace_instruction, trace_a, trace_b, wb_target,
+    output wire [31:0] wb_load_data, wb_result,
     output wire [4:0] decode_rd, wb_rd
 );
 
-wire [31:0] instruction_pc;
+wire [31:0] pc, instruction_pc, decode_b;
+wire fetched, branch_redirect, request_held;
 wire [31:0] decode_imm;
 wire [4:0] decode_op;
 wire [1:0] decode_src;
@@ -51,7 +54,7 @@ wire [1:0] alu_input1_select, alu_input2_select;
 wire [31:0] mem_instruction, mem_store_data;
 wire [4:0] mem_rd;
 wire mem_load, mem_write, mem_branch_taken;
-wire [31:0] redirect_target;
+
 
 wire memory_access = mem_load || mem_store;
 wire misaligned;
@@ -62,14 +65,21 @@ wire [31:0] write_data;
 wire [31:0] ex_target;
 wire target_unaligned = |ex_target[`RV_INSTRUCTION_ALIGN_BITS - 1:0];
 
-assign i_req_addr = pc;
+reg [31:0] held_pc;
+always @(posedge sys_clk) begin
+    if (reset)
+        held_pc <= 0;
+    else if (i_req_valid && !request_held)
+        held_pc <= pc;
+end
+assign i_req_addr = request_held ? held_pc : pc;
 
 wire load_use;
 
 FetchStage #(.RESET_VECTOR(RESET_VECTOR)) fetch_stage (
-    .sys_clk(sys_clk), .reset(reset), .retire(retire),
-    .pc_enable(pc_enable), .system_redirect(system_redirect), .mem_redirect(mem_redirect),
-    .ifid_enable(fetched), .ifid_flush(ifid_flush), .system_pc(system_pc), .redirect_target(redirect_target),
+    .sys_clk(sys_clk), .reset(reset),
+    .pc_enable(pc_enable), .system_redirect(system_redirect), .branch_redirect(branch_redirect),
+    .ifid_enable(fetched), .ifid_flush(ifid_flush), .system_pc(system_pc), .ex_target(ex_target),
     .i_rsp_rdata(i_rsp_rdata), .ifid_bubble(ifid_bubble), .pc(pc),
     .instruction(instruction), .instruction_pc(instruction_pc)
 );
@@ -84,10 +94,15 @@ DecodeStage decode_stage (
     .rs1_data_out(decode_a), .rs2_data_out(decode_b)
 );
 
+// The register file writes on the same edge that ID/EX samples its inputs.
+wire bypass_wb = retire && wb_write && wb_rd != `RV_X0;
+wire [31:0] id_a = bypass_wb && wb_rd == `RV_RS1(instruction) ? write_data : decode_a;
+wire [31:0] id_b = bypass_wb && wb_rd == `RV_RS2(instruction) ? write_data : decode_b;
+
 IDEXReg decode_to_execute (
     .clk(sys_clk), .reset(reset),
     .enable(idex_enable), .flush(idex_flush),
-    .rs1_data_in(decode_a), .rs2_data_in(decode_b), .imm(decode_imm),
+    .rs1_data_in(id_a), .rs2_data_in(id_b), .imm(decode_imm),
     .instruction_in(instruction), .instruction_addr(instruction_pc),
     .rs1_addr_in(`RV_RS1(instruction)), .rs2_addr_in(`RV_RS2(instruction)),
     .rd_addr_in(decode_rd), .aluop_in(decode_op), .alusrc_in(decode_src),
@@ -112,12 +127,23 @@ ForwardingUnit forwarding_unit (
     .alu_input1(alu_input1), .alu_input2(alu_input2)
 );
 
+// Forwarding sources can leave MEM/WB before EX completes. Hold both
+// selected operands from the start edge through branch resolution.
+reg [31:0] held_a, held_b;
+always @(posedge sys_clk) begin
+    if (start) begin
+        held_a <= selected_input1;
+        held_b <= store_data;
+    end
+end
+
 ExecuteStage execute_stage (
     .clk(sys_clk), .reset(reset), .start(start),
     .aluop(ex_op), .alusrc(ex_src), .pc(ex_pc), .imm(ex_imm),
-    .alu_input1_base(ex_rs1_data), .alu_input2_base(ex_rs2_data),
-    .alu_input1_select(alu_input1_select),
-    .alu_input2_select(alu_input2_select),
+    .alu_input1_base(start ? ex_rs1_data : held_a),
+    .alu_input2_base(start ? ex_rs2_data : held_b),
+    .alu_input1_select(start ? alu_input1_select : `FWD_NONE),
+    .alu_input2_select(start ? alu_input2_select : `FWD_NONE),
     .alu_input1(alu_input1), .alu_input2(alu_input2),
     .selected_input1(selected_input1), .store_data(store_data),
     .ALU_output(alu_result), .zero(), .busy(alu_busy)
@@ -168,10 +194,13 @@ WritebackStage writeback_stage (
 
 PipelineController controller (
     .sys_clk(sys_clk), .reset(reset), .system_redirect(system_redirect),
-    .system_valid(system_valid), .i_req_ready(i_req_ready), .i_rsp_valid(i_rsp_valid),
+    .system_valid(system_valid), .i_req_ready(i_req_ready), .instruction_response_available(instruction_response_available),
     .i_rsp_error(i_rsp_error), .d_req_ready(d_req_ready), .data_response_available(data_response_available),
     .d_rsp_error(d_rsp_error), .memory_access(memory_access), .misaligned(misaligned),
     .alu_busy(alu_busy), .decode_bubble(decode_bubble), .branch_taken(branch_taken),
+    .memory_in_decode(!ifid_bubble && (decode_load || decode_store)),
+    .memory_in_execute(ex_load || ex_store),
+    .branch_redirect(branch_redirect), .request_held(request_held),
     .target_unaligned(target_unaligned), .fault(fault), .i_req_valid(i_req_valid),
     .i_rsp_ready(i_rsp_ready), .d_req_valid(d_req_valid), .d_rsp_ready(d_rsp_ready),
     .ifid_bubble(ifid_bubble), .ex_bubble(ex_bubble), .mem_bubble(mem_bubble),
@@ -185,30 +214,53 @@ PipelineController controller (
     .data_error(data_error)
 );
 
-// Keep the redirect paired with its instruction after EX and MEM drain.
-// Trap entry needs the live EX target on a misaligned jump.
-reg [31:0] saved_target;
-reg wb_redirect;
-wire redirect_in_mem;
+// Keep the instruction PC with the operation that can raise a trap.
+reg [31:0] mem_pc;
 always @(posedge sys_clk) begin
-    if (reset || system_redirect) begin
-        saved_target <= 0;
-        wb_redirect <= 0;
-    end else begin
-        if (exmem_enable)
-            saved_target <= ex_target;
-        wb_redirect <= memwb_enable && redirect_in_mem;
+    if (exmem_enable)
+        mem_pc <= ex_pc;
+end
+assign trap_pc = fetch_error ? pc :
+                 target_misaligned ? ex_pc :
+                 (data_error || data_misaligned) ? mem_pc : instruction_pc;
+assign branch_target = ex_target;
+
+// Trace metadata advances with its instruction. Only EX redirects fetch.
+reg [31:0] mem_a, mem_b, mem_target;
+reg [31:0] wb_pc, wb_instruction, wb_a, wb_b;
+reg [31:0] retired_target;
+reg retired_redirect;
+always @(posedge sys_clk) begin
+    if (exmem_enable) begin
+        mem_a <= selected_input1;
+        mem_b <= store_data;
+        mem_target <= ex_target;
+    end
+    if (memwb_enable) begin
+        wb_pc <= mem_pc;
+        wb_instruction <= mem_instruction;
+        wb_a <= mem_a;
+        wb_b <= mem_b;
+        retired_target <= mem_target;
+        retired_redirect <= mem_branch_taken;
     end
 end
-assign branch_target = ex_bubble ? saved_target : ex_target;
-assign mem_redirect = wb_redirect;
+
+wire mem_fault = data_misaligned || data_error;
+assign wb_redirect = retire && retired_redirect;
+assign wb_target = retired_target;
+assign trace_pc = retire ? wb_pc : trap_pc;
+assign trace_instruction = retire ? wb_instruction : mem_fault ? mem_instruction :
+                           target_misaligned ? ex_instruction : instruction;
+assign trace_a = retire ? wb_a : mem_fault ? mem_a : target_misaligned ? selected_input1 : decode_a;
+assign trace_b = retire ? wb_b : mem_fault ? mem_b : target_misaligned ? store_data : decode_b;
 
 HazardDetectionUnit hazard_unit (
     .exmem_opcode(`RV_OPCODE(mem_instruction)), .ifid_opcode(`RV_OPCODE(instruction)),
     .idex_rd(ex_rd), .ifid_rs1(`RV_RS1(instruction)), .ifid_rs2(`RV_RS2(instruction)),
     .MemRead(ex_load && !ex_bubble), .ifid_bubble(ifid_bubble),
     .branch_taken(mem_branch_taken && !mem_bubble), .JmpDestination(branch_target),
-    .PCwrite(redirect_in_mem), .PCSrc1(redirect_target),
+    .PCwrite(), .PCSrc1(),
     .ifid_reset(), .idex_reset(), .ifid_write(), .load_use(load_use), .halt()
 );
 

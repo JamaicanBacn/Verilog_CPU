@@ -10,22 +10,16 @@ module RVFI_Monitor #(
     input wire clk,                      // Sample events on the core clock.
     input wire rst_n,                    // Active low. CPUCore.reset is active high.
 
-    // Fetch stage
-    input wire [XLEN-1:0] pc,            // Current instruction or failed fetch address.
-    input wire i_rsp_valid,              // Instruction memory presents a response.
-    input wire i_rsp_ready,              // Core can accept the response.
-    input wire i_rsp_error,              // Accepted fetch response indicates a fault.
-    input wire fetched,                  // Successful fetch loads IF/ID on this edge.
-    input wire [ILEN-1:0] instruction,   // IF/ID instruction available after that edge.
-
-    // Decode stage
-    input wire [XLEN-1:0] decode_a,      // Original rs1 value before writeback.
-    input wire [XLEN-1:0] decode_b,      // Original rs2 value before writeback.
+    // Metadata for the retiring or faulting instruction, independent of fetch.
+    input wire [XLEN-1:0] pc,
+    input wire fetch_error,
+    input wire [ILEN-1:0] instruction,
+    input wire [XLEN-1:0] operand_a, operand_b,
     input wire [4:0] decode_rd,          // Destination used by CSR writeback.
 
     // Execute stage and control flow
     input wire [XLEN-1:0] branch_target, // Computed branch or jump destination.
-    input wire mem_redirect,             // Selects branch_target at normal retirement.
+    input wire wb_redirect,             // Selects branch_target at normal retirement.
 
     // Memory stage request. Sample when valid and ready are both high.
     input wire d_req_valid,              // Core presents a load or store.
@@ -85,14 +79,8 @@ module RVFI_Monitor #(
     output wire [XLEN-1:0] rvfi_mem_rdata     // Load data in the lanes selected by rvfi_mem_rmask.
 );
 
-// Instruction tracking. MD32 has one instruction in flight at a time.
-reg [63:0] order_counter;          // Number to give the next record, including traps.
-reg capture_decode;                // Decode inputs are due one cycle after a successful fetch.
-reg trap_pending;                  // The next record belongs to the first handler instruction.
-reg [XLEN-1:0] saved_pc;           // Address at which the current instruction was fetched.
-reg [ILEN-1:0] saved_instruction;  // Instruction bits, including the encoded source registers.
-reg [XLEN-1:0] saved_rs1_data;     // Original rs1 value before writeback can change it.
-reg [XLEN-1:0] saved_rs2_data;     // Original rs2 value before writeback can change it.
+reg [63:0] order_counter;
+reg trap_pending;
 
 // Memory request and response can arrive several cycles apart.
 reg memory_pending;                // An accepted request is waiting for its response.
@@ -132,32 +120,9 @@ reg [XLEN-1:0] record_mem_rdata;   // Load bytes in the lanes selected by record
 
 
 
-// Reset all state on the active-low reset signal. The testbench will sample the RVFI outputs
-
-// IF/ID changes just after the fetch edge. Wait one clock to sample the
-// decoded instruction and operands, before writeback can overwrite a source.
-always @(posedge clk) begin
-    if (!rst_n) begin
-        capture_decode <= 0;
-        saved_pc <= 0;
-        saved_instruction <= 0;
-        saved_rs1_data <= 0;
-        saved_rs2_data <= 0;
-    end else begin
-        capture_decode <= fetched;
-        if (fetched)
-            saved_pc <= pc;
-        if (capture_decode) begin
-            saved_instruction <= instruction;
-            saved_rs1_data <= decode_a;
-            saved_rs2_data <= decode_b;
-        end
-    end
-end
-
 // A trap produces a trace entry even though it does not increment minstret.
 wire report_event = retired || trap;
-wire fetch_fault = i_rsp_valid && i_rsp_ready && i_rsp_error;
+
 
 // The bus returns at most one outstanding response, strictly after its
 // request. Keep the raw word for RVFI even when writeback sign-extends a byte.
@@ -184,12 +149,7 @@ always @(posedge clk) begin
     end
 end
 
-// An illegal instruction traps on the decode edge itself. Bypass the saved
-// registers in that case. On a fetch fault IF/ID still holds an older word.
-wire [ILEN-1:0] insn = fetch_fault ? 0 :
-                       capture_decode ? instruction : saved_instruction;
-wire [XLEN-1:0] operand_a = capture_decode ? decode_a : saved_rs1_data;
-wire [XLEN-1:0] operand_b = capture_decode ? decode_b : saved_rs2_data;
+wire [ILEN-1:0] insn = fetch_error ? 0 : instruction;
 wire [6:0] opcode = `RV_OPCODE(insn);
 // CSR register forms use rs1. Immediate forms encode a constant there.
 wire csr_rs1 = opcode == `SYSTEM_opcode && !insn[14] && (|insn[13:12]);
@@ -203,7 +163,7 @@ wire [4:0] dest = trap ? 0 : system_writeback ? decode_rd :
 wire [XLEN-1:0] result = system_writeback ? csr_rdata :
                          wb_load ? wb_load_data : wb_result;
 wire [XLEN-1:0] next_pc = system_redirect ? system_pc :
-                          (retire && mem_redirect) ? branch_target : pc + 4;
+                          (retire && wb_redirect) ? branch_target : pc + 4;
 wire report_memory = memory_complete && !trap;
 
 // Publish one coherent snapshot after the commit edge. Nonblocking writes
@@ -253,7 +213,7 @@ always @(posedge clk) begin
             record_rs2_rdata <= rs2 == 0 ? 0 : operand_b;
             record_rd_addr <= dest;
             record_rd_wdata <= dest == 0 ? 0 : result;
-            record_pc_rdata <= fetch_fault ? pc : saved_pc;
+            record_pc_rdata <= pc;
             record_pc_wdata <= next_pc;
 
             // RISCV_FORMAL_ALIGNED_MEM uses the word base and shifted lanes.

@@ -9,11 +9,10 @@ namespace {
 void check_monitor(Checks& t, VerilatedContext& context) {
     VRVFI_Monitor m(&context);
     m.rst_n = 0;
-    m.fetched = m.retired = m.retire = m.trap = 0;
-    m.i_rsp_valid = m.i_rsp_ready = m.i_rsp_error = 0;
+    m.fetch_error = m.retired = m.retire = m.trap = 0;
     m.d_req_valid = m.d_req_ready = m.d_req_write = 0;
     m.data_response_available = m.d_rsp_ready = m.d_rsp_error = 0;
-    m.system_writeback = m.system_redirect = m.mem_redirect = 0;
+    m.system_writeback = m.system_redirect = m.wb_redirect = 0;
     m.wb_write = m.wb_load = 0;
     auto idle = [&] {
         tick(m);
@@ -22,14 +21,10 @@ void check_monitor(Checks& t, VerilatedContext& context) {
     idle();
     m.rst_n = 1;
     m.pc = 0x100;
-    m.fetched = 1;
-    idle();
-    m.fetched = 0;
     const auto load = rv::i(rv::load, 0, 1, 2, 2);
     m.instruction = load;
-    m.decode_a = 0x200;
+    m.operand_a = 0x200;
     idle();
-    m.instruction = m.decode_a = 0;
 
     m.d_req_valid = 1;
     idle(); // Bus stalled.
@@ -70,7 +65,7 @@ void check_monitor(Checks& t, VerilatedContext& context) {
     idle();
     m.rst_n = 1;
     m.pc = 0x400;
-    m.i_rsp_valid = m.i_rsp_ready = m.i_rsp_error = m.trap = m.system_redirect = 1;
+    m.fetch_error = m.trap = m.system_redirect = 1;
     m.system_pc = 0x80;
     tick(m);
     t.equal("fetch fault valid", m.rvfi_valid, 1);
@@ -91,7 +86,7 @@ void check_core(Checks& t, VerilatedContext& context) {
         c.sys_clk = 0; c.eval();
     };
     c.reset = 1;
-    c.i_req_ready = c.i_rsp_valid = c.i_rsp_error = 0;
+    c.i_req_ready = c.instruction_response_available = c.i_rsp_error = 0;
     c.d_req_ready = c.data_response_available = c.d_rsp_error = 0;
     edge();
     c.reset = 0;
@@ -106,10 +101,10 @@ void check_core(Checks& t, VerilatedContext& context) {
         edge();
         t.equal("no record at request", c.rvfi_valid, 0, pc);
         c.i_req_ready = 0;
-        c.i_rsp_valid = 1;
+        c.instruction_response_available = 1;
         c.i_rsp_rdata = insn;
         edge();
-        c.i_rsp_valid = 0;
+        c.instruction_response_available = 0;
         t.equal("no record at fetch", c.rvfi_valid, 0, pc);
 
         // Delay both request acceptance and response by multiple clocks.
@@ -127,7 +122,6 @@ void check_core(Checks& t, VerilatedContext& context) {
         t.equal("instruction", c.rvfi_insn, insn, pc);
         t.equal("PC", c.rvfi_pc_rdata, pc, pc);
         t.equal("next PC", c.rvfi_pc_wdata, next, pc);
-        t.equal("next fetch agrees", c.i_req_addr, c.rvfi_pc_wdata, pc);
         t.equal("destination", c.rvfi_rd_addr, rd, pc);
         t.equal("write data", c.rvfi_rd_wdata, value, pc);
         t.equal("trap", c.rvfi_trap, trap, pc);
@@ -139,6 +133,18 @@ void check_core(Checks& t, VerilatedContext& context) {
             t.equal("no read", c.rvfi_mem_rmask, 0, pc);
             t.equal("no write", c.rvfi_mem_wmask, 0, pc);
         }
+        // A stalled sequential request must finish even after an EX redirect.
+        if (c.i_req_valid && c.i_req_addr != next) {
+            t.equal("held sequential request", c.i_req_addr, pc + 4, pc);
+            c.i_req_ready = 1;
+            edge();
+            c.i_req_ready = 0;
+            c.instruction_response_available = c.i_rsp_error = 1;
+            edge();
+            c.instruction_response_available = c.i_rsp_error = 0;
+            t.equal("discarded response cannot trap", c.rvfi_valid, 0, pc);
+        }
+        t.equal("next fetch agrees", c.i_req_addr, next, pc);
         handler = trap;
     };
 
@@ -181,9 +187,60 @@ void check_core(Checks& t, VerilatedContext& context) {
     step(0, rv::s(2, 0, 0, 1), 0, 0, 0, true, true);
     step(0, rv::i(rv::op_imm, 0, 1, 2, 0), 4, 2, 1);
 }
+
+// The sequential fetch can return before, on, or after the EX redirect.
+// Even a wrong-path store or fetch fault must leave no architectural trace.
+void check_redirect(Checks& t, VerilatedContext& context) {
+    VCPUCore c(&context);
+    auto edge = [&] {
+        c.sys_clk = 0; c.eval();
+        c.sys_clk = 1; c.eval();
+        c.sys_clk = 0; c.eval();
+    };
+    for (unsigned delay : {1u, 2u, 5u}) {
+        c.reset = 1;
+        c.i_req_ready = c.d_req_ready = 1;
+        c.instruction_response_available = c.i_rsp_error = 0;
+        c.data_response_available = c.d_rsp_error = 0;
+        edge();
+        c.reset = 0;
+        unsigned requests = 0, records = 0, wait = 0;
+        uint32_t address = 0;
+        for (unsigned cycle = 0; cycle < 24 && records < 2; ++cycle) {
+            c.instruction_response_available = wait && --wait == 0;
+            c.i_rsp_error = c.instruction_response_available && address == 4 && delay != 1;
+            c.i_rsp_rdata = address == 0 ? rv::j(16, 1) :
+                            address == 4 ? rv::s(2, 0, 1, 0) :
+                            rv::i(rv::op_imm, 0, 3, 2, 1);
+            c.eval();
+            if (c.i_req_valid) {
+                t.equal("one outstanding fetch", wait, 0, delay);
+                address = c.i_req_addr;
+                if (requests < 3)
+                    t.equal("redirect fetch order", address, requests == 2 ? 16 : requests * 4, delay);
+                if (requests == 2 && delay <= 2)
+                    t.equal("redirect before retirement", records, 0, delay);
+                ++requests;
+                wait = address == 4 ? delay : 1;
+            }
+            if (c.instruction_response_available)
+                t.equal("consume response", c.i_rsp_ready, 1, delay);
+            t.equal("wrong-path store suppressed", c.d_req_valid, 0, delay);
+            edge();
+            if (c.rvfi_valid) {
+                t.equal("no wrong-path trap", c.rvfi_trap, 0, delay);
+                t.equal("redirect PC", c.rvfi_pc_rdata, records ? 16 : 0, delay);
+                t.equal("link and dependent result", c.rvfi_rd_wdata, records ? 7 : 4, delay);
+                ++records;
+            }
+        }
+        t.equal("branch and target retire", records, 2, delay);
+    }
+}
 } // namespace
 
 void test_rvfi(Checks& t, VerilatedContext& context) {
     check_monitor(t, context);
     check_core(t, context);
+    check_redirect(t, context);
 }

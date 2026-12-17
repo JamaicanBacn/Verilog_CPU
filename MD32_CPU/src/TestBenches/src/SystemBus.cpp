@@ -50,7 +50,7 @@ void test_bus(Checks& t, VerilatedContext& context) {
     b.ram_rsp_rdata = 0x12345678;
     b.i_rsp_ready = 1;
     b.eval();
-    t.equal("fetch only", b.i_rsp_valid && !b.data_response_available, true);
+    t.equal("fetch only", b.instruction_response_available && !b.data_response_available, true);
     t.equal("instruction", b.i_rsp_rdata, 0x12345678);
     tick(b);
     b.ram_rsp_valid = 0;
@@ -71,7 +71,7 @@ void test_bus(Checks& t, VerilatedContext& context) {
     b.eval();
     t.equal("no speculative IO", b.io_req_valid, 0);
     tick(b);
-    t.equal("execute fault", b.i_rsp_valid && b.i_rsp_error, true);
+    t.equal("execute fault", b.instruction_response_available && b.i_rsp_error, true);
     b.i_req_valid = 0;
     tick(b);
     for (uint32_t addr : {ram - 1, ram + 0x800000, io - 1, io + 8}) {

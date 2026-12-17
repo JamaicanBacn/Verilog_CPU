@@ -33,7 +33,7 @@ module CPUTop #(
 
 wire i_req_valid;
 wire [31:0] i_req_addr;
-wire i_req_ready, i_rsp_valid, i_rsp_error;
+wire i_req_ready, instruction_response_available, i_rsp_error;
 wire [31:0] i_rsp_rdata;
 wire i_rsp_ready;
 
@@ -48,7 +48,7 @@ CPUCore #(.RESET_VECTOR(RAM_BASE)) core (
     .sys_clk(sys_clk), .reset(reset), .fault(core_fault), .retired(retired),
     .i_req_valid(i_req_valid),
     .i_req_addr(i_req_addr),
-    .i_req_ready(i_req_ready), .i_rsp_valid(i_rsp_valid), .i_rsp_error(i_rsp_error),
+    .i_req_ready(i_req_ready), .instruction_response_available(instruction_response_available), .i_rsp_error(i_rsp_error),
     .i_rsp_rdata(i_rsp_rdata),
     .i_rsp_ready(i_rsp_ready),
     .d_req_valid(d_req_valid), .d_req_write(d_req_write),
@@ -78,7 +78,7 @@ SystemBus #(.RAM_BASE(RAM_BASE), .IO_BASE(UART_BASE), .IO_BYTES(32'h100c)) bus (
     .clk(sys_clk), .reset(reset),
     .i_req_valid(i_req_valid),
     .i_req_addr(i_req_addr),
-    .i_req_ready(i_req_ready), .i_rsp_valid(i_rsp_valid), .i_rsp_error(i_rsp_error),
+    .i_req_ready(i_req_ready), .instruction_response_available(instruction_response_available), .i_rsp_error(i_rsp_error),
     .i_rsp_rdata(i_rsp_rdata),
     .i_rsp_ready(i_rsp_ready),
     .d_req_valid(d_req_valid), .d_req_write(d_req_write),
