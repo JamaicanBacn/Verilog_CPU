@@ -57,7 +57,9 @@ logic owner_data, prefer_data, stalled;
 wire select_data = stalled ? owner_data :
                    d_req_valid && (!i_req_valid || prefer_data);
 wire [31:0] addr = select_data ? d_req_addr : i_req_addr;
-wire request = !reset && route == IDLE && (i_req_valid || d_req_valid);
+// Return to the saved owner while arbitrating the next transaction.
+wire response, consume;
+wire request = !reset && (route == IDLE || (response && consume)) && (i_req_valid || d_req_valid);
 assign ram_req_addr = addr - RAM_BASE;
 assign io_req_addr = addr - IO_BASE;
 wire hit_ram = ram_req_addr < RAM_BYTES;
@@ -78,9 +80,9 @@ assign io_req_wstrb = d_req_write ? d_req_wstrb : 4'b0;
 
 // Only the saved route and owner matter after acceptance. A decode miss
 // behaves like a target returning an error on the next cycle.
-wire response = !reset && (route == RAM ? ram_rsp_valid :
+assign response = !reset && (route == RAM ? ram_rsp_valid :
                            route == IO ? io_rsp_valid : route == MISS);
-wire consume = !reset && (owner_data ? d_rsp_ready : i_rsp_ready);
+assign consume = !reset && (owner_data ? d_rsp_ready : i_rsp_ready);
 assign ram_rsp_ready = route == RAM && consume;
 assign io_rsp_ready = route == IO && consume;
 assign instruction_response_available = response && !owner_data;
@@ -99,7 +101,9 @@ always @(posedge clk) begin
     end else if (request) begin
         owner_data <= select_data;
         stalled <= !ready;
-        if (ready) begin
+        if (!ready)
+            route <= IDLE; // Previous response consumed, replacement still stalled.
+        else begin
             prefer_data <= !select_data;
             route <= hit_ram ? RAM : hit_io ? IO : MISS;
         end

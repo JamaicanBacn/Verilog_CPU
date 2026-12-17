@@ -1,5 +1,6 @@
 `include "./Macros/Datapath/ExecutionControls.vh"
 `include "./Macros/ISA/InstructionFields.vh"
+`include "./Macros/ISA/Opcodes.vh"
 
 module Pipeline #(parameter [31:0] RESET_VECTOR = 0) (
     input wire sys_clk, reset,
@@ -74,13 +75,25 @@ always @(posedge sys_clk) begin
 end
 assign i_req_addr = request_held ? held_pc : pc;
 
+// The request PC advances before its response reaches IF/ID. Keep the
+// accepted address paired with the response, even across a decode stall.
+reg [31:0] response_pc;
+always @(posedge sys_clk) begin
+    if (reset)
+        response_pc <= RESET_VECTOR;
+    else if (i_req_valid && i_req_ready)
+        response_pc <= i_req_addr;
+end
+
+wire incoming_memory = `RV_OPCODE(i_rsp_rdata) == `L_opcode ||
+                       `RV_OPCODE(i_rsp_rdata) == `S_opcode;
 wire load_use;
 
 FetchStage #(.RESET_VECTOR(RESET_VECTOR)) fetch_stage (
     .sys_clk(sys_clk), .reset(reset),
     .pc_enable(pc_enable), .system_redirect(system_redirect), .branch_redirect(branch_redirect),
     .ifid_enable(fetched), .ifid_flush(ifid_flush), .system_pc(system_pc), .ex_target(ex_target),
-    .i_rsp_rdata(i_rsp_rdata), .ifid_bubble(ifid_bubble), .pc(pc),
+    .response_pc(response_pc), .i_rsp_rdata(i_rsp_rdata), .ifid_bubble(ifid_bubble), .pc(pc),
     .instruction(instruction), .instruction_pc(instruction_pc)
 );
 
@@ -195,7 +208,7 @@ WritebackStage writeback_stage (
 PipelineController controller (
     .sys_clk(sys_clk), .reset(reset), .system_redirect(system_redirect),
     .system_valid(system_valid), .i_req_ready(i_req_ready), .instruction_response_available(instruction_response_available),
-    .i_rsp_error(i_rsp_error), .d_req_ready(d_req_ready), .data_response_available(data_response_available),
+    .incoming_memory(incoming_memory), .i_rsp_error(i_rsp_error), .d_req_ready(d_req_ready), .data_response_available(data_response_available),
     .d_rsp_error(d_rsp_error), .memory_access(memory_access), .misaligned(misaligned),
     .multicycle(multicycle), .alu_busy(alu_busy), .decode_bubble(decode_bubble), .branch_taken(branch_taken),
     .memory_in_decode(!ifid_bubble && (decode_load || decode_store)),
@@ -220,7 +233,7 @@ always @(posedge sys_clk) begin
     if (exmem_enable)
         mem_pc <= ex_pc;
 end
-assign trap_pc = fetch_error ? pc :
+assign trap_pc = fetch_error ? response_pc :
                  target_misaligned ? ex_pc :
                  (data_error || data_misaligned) ? mem_pc : instruction_pc;
 assign branch_target = ex_target;

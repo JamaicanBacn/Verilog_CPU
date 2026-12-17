@@ -39,33 +39,51 @@ void test_bus(Checks& t, VerilatedContext& context) {
     t.equal("response held", b.data_response_available && b.d_rsp_error, true);
     t.equal("no early request", b.io_req_valid || b.ram_req_valid, false);
     t.equal("target stalled", b.ram_rsp_ready, 0);
+    // Sample both transfers before the edge changes the response owner.
     b.d_rsp_ready = 1;
-    tick(b);
-    b.ram_rsp_valid = b.ram_rsp_error = 0;
     b.eval();
     t.equal("fetch wins contention", b.i_req_ready && !b.d_req_ready, true);
     t.equal("RAM base", b.ram_req_addr, 0);
     tick(b);
+    b.ram_rsp_error = 0;
+    b.i_req_addr = ram + 4;
     b.ram_rsp_valid = 1;
     b.ram_rsp_rdata = 0x12345678;
     b.i_rsp_ready = 1;
     b.eval();
     t.equal("fetch only", b.instruction_response_available && !b.data_response_available, true);
     t.equal("instruction", b.i_rsp_rdata, 0x12345678);
-    tick(b);
-    b.ram_rsp_valid = 0;
-    b.eval();
     t.equal("data wins next", b.io_req_valid && b.d_req_ready && !b.i_req_ready, true);
     t.equal("register offset", b.io_req_addr, 4);
     tick(b);
+    b.ram_rsp_valid = 0;
     b.d_req_valid = 0;
     b.io_rsp_valid = 1;
     b.io_rsp_rdata = 42;
     b.eval();
     t.equal("IO response", b.data_response_available && b.io_rsp_ready && !b.d_rsp_error, true);
     t.equal("IO value", b.d_rsp_rdata, 42);
+    // The old owner must be released even if RAM rejects the replacement.
+    b.ram_req_ready = 0;
     tick(b);
     b.io_rsp_valid = 0;
+    b.ram_req_ready = 1;
+    b.eval();
+    t.equal("retry fetch", b.i_req_ready && !b.data_response_available, true);
+    tick(b);
+    b.ram_rsp_valid = 1;
+    for (unsigned i = 1; i <= 64; ++i) {
+        b.i_req_addr = ram + 4 * (i + 1);
+        b.ram_rsp_rdata = i;
+        b.eval();
+        t.equal("stream response", b.instruction_response_available && b.i_rsp_rdata == i, true, i);
+        t.equal("stream request", b.i_req_ready && b.ram_req_addr == 4 * (i + 1), true, i);
+        tick(b);
+    }
+    b.i_req_valid = 0;
+    tick(b);
+    b.ram_rsp_valid = 0;
+    b.i_req_valid = 1;
 
     b.i_req_addr = io;
     b.eval();

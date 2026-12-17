@@ -75,10 +75,12 @@ struct Bus {
         c.d_rsp_rdata = c.data_response_available ? word : 0xbad0cafe;
         c.sys_clk = 0;
         c.eval();
-        if ((c.instruction_response_available && !c.i_rsp_ready) || (c.data_response_available && !c.d_rsp_ready))
-            throw std::runtime_error("Core did not accept its pending response");
+        // A stalled response keeps its payload. A consumed one frees the
+        // single memory slot for another request on this same clock.
+        const bool consumed = (c.instruction_response_available && c.i_rsp_ready) ||
+                              (c.data_response_available && c.d_rsp_ready);
         const bool requesting = c.i_req_valid || c.d_req_valid;
-        if (requesting && (remaining || (c.i_req_valid && c.d_req_valid)))
+        if (requesting && ((remaining && !consumed) || (c.i_req_valid && c.d_req_valid)))
             throw std::runtime_error("Overlapping requests");
         Request pins = c.i_req_valid ? Request{true, c.i_req_addr, false, 0, 0}
                                      : Request{false, c.d_req_addr, c.d_req_write,
@@ -96,7 +98,7 @@ struct Bus {
 #if VM_TRACE
         wave.dump(timestamp++);
 #endif
-        if (remaining) --remaining;
+        if (remaining > 1 || consumed) --remaining;
         if (requesting && !stalled) accept(c);
         c.sys_clk = 1;
         c.eval();
