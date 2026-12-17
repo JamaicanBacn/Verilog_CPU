@@ -9,7 +9,7 @@ module ForwardingControl (
     input wire MemRead, exmem_MemRead,
     input wire exmem_bubble, memwb_bubble, idex_bubble,
     input wire [4:0] idex_rs1, idex_rs2,
-    output wire [1:0] rs1_fwd, rs2_fwd
+    output wire [1:0] alu_input1_select, alu_input2_select
 );
 
 wire writes_exmem = exmem_WriteToRegister && !exmem_bubble;
@@ -32,19 +32,19 @@ function [1:0] select_forwarding;
     end
 endfunction
 
-assign rs1_fwd = select_forwarding(idex_rs1, `USES_RS1(opcode) && !idex_bubble,
+assign alu_input1_select = select_forwarding(idex_rs1, `USES_RS1(opcode) && !idex_bubble,
     writes_exmem && exmem_rd == idex_rs1, writes_memwb && memwb_rd == idex_rs1,
     exmem_MemRead, memwb_source);
-assign rs2_fwd = select_forwarding(idex_rs2, `USES_RS2(opcode) && !idex_bubble,
+assign alu_input2_select = select_forwarding(idex_rs2, `USES_RS2(opcode) && !idex_bubble,
     writes_exmem && exmem_rd == idex_rs2, writes_memwb && memwb_rd == idex_rs2,
     exmem_MemRead, memwb_source);
 
 endmodule
 
 module ForwardingMux (
-    input wire [1:0] rs1_fwd, rs2_fwd,
+    input wire [1:0] alu_input1_select, alu_input2_select,
     input wire [31:0] exmem_alu_out, memwb_alu_out, memwb_memory_out,
-    output wire [31:0] rs1_fwd_data, rs2_fwd_data
+    output wire [31:0] alu_input1, alu_input2
 );
 
 function [31:0] select_data;
@@ -60,8 +60,8 @@ function [31:0] select_data;
     end
 endfunction
 
-assign rs1_fwd_data = select_data(rs1_fwd, exmem_alu_out, memwb_alu_out, memwb_memory_out);
-assign rs2_fwd_data = select_data(rs2_fwd, exmem_alu_out, memwb_alu_out, memwb_memory_out);
+assign alu_input1 = select_data(alu_input1_select, exmem_alu_out, memwb_alu_out, memwb_memory_out);
+assign alu_input2 = select_data(alu_input2_select, exmem_alu_out, memwb_alu_out, memwb_memory_out);
 
 endmodule
 
@@ -73,8 +73,8 @@ module ForwardingUnit (
     input wire MemRead, exmem_MemRead,
     input wire [31:0] exmem_alu_out, exmem_rs2, memwb_alu_out, memwb_memory_out,
     input wire [4:0] idex_rs1, idex_rs2,
-    output wire [1:0] rs1_fwd, rs2_fwd,
-    output wire [31:0] rs1_fwd_data, rs2_fwd_data
+    output wire [1:0] alu_input1_select, alu_input2_select,
+    output wire [31:0] alu_input1, alu_input2
 );
 
 ForwardingControl control (
@@ -83,14 +83,14 @@ ForwardingControl control (
     .memwb_WriteToRegister(memwb_WriteToRegister),
     .MemRead(MemRead), .exmem_MemRead(exmem_MemRead),
     .exmem_bubble(exmem_bubble), .memwb_bubble(memwb_bubble), .idex_bubble(idex_bubble),
-    .idex_rs1(idex_rs1), .idex_rs2(idex_rs2), .rs1_fwd(rs1_fwd), .rs2_fwd(rs2_fwd)
+    .idex_rs1(idex_rs1), .idex_rs2(idex_rs2), .alu_input1_select(alu_input1_select), .alu_input2_select(alu_input2_select)
 );
 
 ForwardingMux mux (
-    .rs1_fwd(rs1_fwd), .rs2_fwd(rs2_fwd),
+    .alu_input1_select(alu_input1_select), .alu_input2_select(alu_input2_select),
     .exmem_alu_out(exmem_alu_out), .memwb_alu_out(memwb_alu_out),
     .memwb_memory_out(memwb_memory_out),
-    .rs1_fwd_data(rs1_fwd_data), .rs2_fwd_data(rs2_fwd_data)
+    .alu_input1(alu_input1), .alu_input2(alu_input2)
 );
 
 endmodule

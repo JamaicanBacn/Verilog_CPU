@@ -105,10 +105,10 @@ void test_forward(Checks& t, VerilatedContext& context) {
                     const unsigned id = (instruction.opcode << 16) | (flags << 4) | ex_rd * 4 + wb_rd;
                     const int rs1 = source(instruction.rs1, dut.idex_rs1);
                     const int rs2 = source(instruction.rs2, dut.idex_rs2);
-                    t.equal("rs1 source", dut.rs1_fwd, rs1, id);
-                    t.equal("rs2 source", dut.rs2_fwd, rs2, id);
-                    t.equal("rs1 data", dut.rs1_fwd_data, values[rs1], id);
-                    t.equal("rs2 data", dut.rs2_fwd_data, values[rs2], id);
+                    t.equal("rs1 source", dut.alu_input1_select, rs1, id);
+                    t.equal("rs2 source", dut.alu_input2_select, rs2, id);
+                    t.equal("rs1 data", dut.alu_input1, values[rs1], id);
+                    t.equal("rs2 data", dut.alu_input2, values[rs2], id);
                 }
             }
         }
@@ -121,7 +121,7 @@ void test_forward(Checks& t, VerilatedContext& context) {
     dut.exmem_bubble = dut.memwb_bubble = dut.idex_bubble = 0;
     dut.exmem_MemRead = dut.MemRead = 0;
     dut.eval();
-    t.equal("x0 never forwards", dut.rs1_fwd | dut.rs2_fwd, 0);
+    t.equal("x0 never forwards", dut.alu_input1_select | dut.alu_input2_select, 0);
 }
 
 void test_hazard(Checks& t, VerilatedContext& context) {

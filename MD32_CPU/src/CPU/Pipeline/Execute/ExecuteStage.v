@@ -29,14 +29,14 @@ module ExecuteStage (
     input wire [4:0] aluop,
     input wire [1:0] alusrc,
     input wire [31:0] pc, rs1, rs2, imm,
-    input wire [1:0] fwdMux1, fwdMux2,
-    input wire [31:0] rs1_fwd_data, rs2_fwd_data,
+    input wire [1:0] alu_input1_select, alu_input2_select,
+    input wire [31:0] alu_input1, alu_input2,
     output wire [31:0] ALU_output, store_data,
     output wire zero, busy
 );
 
-wire [31:0] operand_rs1 = fwdMux1 == `FWD_NONE ? rs1 : rs1_fwd_data; // Select the correct data for rs1 based on forwarding
-assign store_data = fwdMux2 == `FWD_NONE ? rs2 : rs2_fwd_data; // Select the correct data for rs2 based on forwarding
+wire [31:0] operand_rs1 = alu_input1_select == `FWD_NONE ? rs1 : alu_input1; // Select the correct data for rs1 based on forwarding
+assign store_data = alu_input2_select == `FWD_NONE ? rs2 : alu_input2; // Select the correct data for rs2 based on forwarding
 
 wire use_pc = alusrc == `ALUSRC_LINK || alusrc == `ALUSRC_PC_IMM;
 // Select the correct data for the ALU's first operand based on the ALU source.

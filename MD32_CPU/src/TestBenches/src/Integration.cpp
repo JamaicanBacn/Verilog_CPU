@@ -15,7 +15,7 @@ void test_integration(Checks& t, VerilatedContext& context) {
     pc.halt = pc.PcWrite = 0;
     pc.Src1 = 0;
     decode.write_en = 0;
-    execute.start = execute.fwdMux1 = execute.fwdMux2 = 0;
+    execute.start = execute.alu_input1_select = execute.alu_input2_select = 0;
     pc.reset = decode.reset = execute.reset = 1;
     tick(pc);
     tick(decode);

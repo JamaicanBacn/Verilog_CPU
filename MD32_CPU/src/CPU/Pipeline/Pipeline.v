@@ -37,12 +37,27 @@ wire decode_load, decode_store, decode_write, decode_branch, decode_bubble;
 wire [4:0] ex_rs1_addr, ex_rs2_addr;
 wire ifid_bubble, ex_bubble, mem_bubble, wb_bubble;
 
+// Current multi-cycle defaults. PC redirects take priority over sequential stepping.
+wire pc_enable = retire || execute_system;
+wire ifid_enable = fetched;
+wire idex_enable = 1'b1;
+wire exmem_enable = 1'b1;
+wire memwb_enable = 1'b1;
+
+// Reserved for per-register flush controls. A flush inserts a bubble.
+wire ifid_flush = 1'b0;
+wire idex_flush = 1'b0;
+wire exmem_flush = 1'b0;
+wire memwb_flush = 1'b0;
+
 wire [31:0] ex_instruction, ex_pc, ex_a, ex_b, ex_imm;
 wire [4:0] ex_rd, ex_op;
 wire [1:0] ex_src;
 wire ex_load, ex_store, ex_write, ex_branch;
 wire [31:0] alu_result, store_data;
 wire alu_busy, branch_taken;
+
+wire [31:0]alu_input1 , alu_input2;
 
 wire [31:0] mem_instruction, mem_store_data;
 wire [4:0] mem_rd;
@@ -59,10 +74,46 @@ wire target_unaligned = |branch_target[`RV_INSTRUCTION_ALIGN_BITS - 1:0];
 
 assign i_req_addr = pc;
 
+
+// HAZARD DETECTION UNIT
+
+wire load_use;
+
+always(*) begin
+
+    if( branch_taken && !mem_bubble ) begin
+        ifid_enable = 1'b0;
+        ifid_flush = 1'b1;
+    end else if( load_use ) begin
+
+        /*        
+        Load use is caught in the id stage.
+        By pausing the if/id stage, the instruction in the id stage will be re-executed on the next clock cycle.
+        The pipeline will stall until the load instruction has completed and can be forwarded to the dependent instruction.
+        By also pausing the program counter the same instruction will be feteched again but now there is a gap so the load can forward the value to the dependent instruction.
+        */
+
+        // Pauing the if/id stage will cause the instruction in the id stage to be re-executed on the next clock cycle. 
+        ifid_enable = 1'b0;
+
+        // Flush the idex stage because the instruction will a bubble and the next instruction will be re-executed on the next clock cycle.
+        idex_flush = 1'b1;
+
+        // Pause the program counter so the same instruction will be fetched again but now there is a gap so the load can forward the value to the dependent instruction.
+        Pc_enable = 1'b0;
+
+
+
+    end else begin
+        ifid_enable = fetched;
+    end
+
+end
+
 FetchStage #(.RESET_VECTOR(RESET_VECTOR)) fetch_stage (
     .sys_clk(sys_clk), .reset(reset), .retire(retire),
     .execute_system(execute_system), .system_redirect(system_redirect), .mem_redirect(mem_redirect),
-    .fetched(fetched), .system_pc(system_pc), .redirect_target(redirect_target),
+    .fetched(ifid_enable), .system_pc(system_pc), .redirect_target(redirect_target),
     .i_rsp_rdata(i_rsp_rdata), .ifid_bubble(ifid_bubble), .pc(pc),
     .instruction(instruction), .instruction_pc(instruction_pc)
 );
@@ -95,7 +146,7 @@ IDEXReg decode_to_execute (
 ExecuteStage execute_stage (
     .clk(sys_clk), .reset(reset), .start(start),
     .aluop(ex_op), .alusrc(ex_src), .pc(ex_pc), .rs1(ex_a), .rs2(ex_b), .imm(ex_imm),
-    .fwdMux1(`FWD_NONE), .fwdMux2(`FWD_NONE), .rs1_fwd_data(32'b0), .rs2_fwd_data(32'b0),
+    .alu_input1_select(`FWD_NONE), .alu_input2_select(`FWD_NONE), .alu_input1(32'b0), .alu_input2(32'b0),
     .ALU_output(alu_result), .store_data(store_data), .zero(), .busy(alu_busy)
 );
 
@@ -160,7 +211,7 @@ HazardDetectionUnit hazard_unit (
     .MemRead(ex_load && !ex_bubble), .ifid_bubble(ifid_bubble),
     .branch_taken(mem_branch_taken && !mem_bubble), .JmpDestination(branch_target),
     .PCwrite(mem_redirect), .PCSrc1(redirect_target),
-    .ifid_reset(), .idex_reset(), .ifid_write(), .load_use(), .halt()
+    .ifid_reset(), .idex_reset(), .ifid_write(), .load_use(load_use), .halt()
 );
 
 // Forwarding outputs remain disconnected while the FSM serializes instructions.
@@ -172,7 +223,7 @@ ForwardingUnit forward_unit (
     .MemRead(wb_load), .exmem_MemRead(mem_load),
     .exmem_alu_out(mem_address), .exmem_rs2(mem_store_data),
     .memwb_alu_out(wb_result), .memwb_memory_out(wb_load_data),
-    .rs1_fwd(), .rs2_fwd(), .rs1_fwd_data(), .rs2_fwd_data()
+    .alu_input1_select(), .alu_input2_select(), .alu_input1(), .alu_input2()
 );
 
 endmodule

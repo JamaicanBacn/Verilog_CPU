@@ -42,6 +42,9 @@ assign target_misaligned = state == EXECUTE_WAIT && !alu_busy && branch_taken &&
 assign data_misaligned = state == MEMORY && memory_access && misaligned;
 assign data_error = d_rsp_ready && d_rsp_valid && d_rsp_error;
 
+
+// State machine transitions on the rising edge of sys_clk. The reset signal is synchronous.
+
 always @(posedge sys_clk) begin
     if (reset) begin
         state <= FETCH_REQUEST;

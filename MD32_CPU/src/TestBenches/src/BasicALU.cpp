@@ -174,7 +174,7 @@ void test_alu_top(Checks& t, VerilatedContext& context) {
     VExecuteStage dut(&context);
     dut.reset = 1;
     dut.start = 0;
-    dut.fwdMux1 = dut.fwdMux2 = 0;
+    dut.alu_input1_select = dut.alu_input2_select = 0;
     tick(dut);
     dut.reset = 0;
 
@@ -185,8 +185,8 @@ void test_alu_top(Checks& t, VerilatedContext& context) {
     dut.rs1 = 7;
     dut.rs2 = 9;
     dut.imm = 0x12345000;
-    dut.rs1_fwd_data = 80;
-    dut.rs2_fwd_data = 100;
+    dut.alu_input1 = 80;
+    dut.alu_input2 = 100;
 
     auto evaluate = [&](uint32_t result, uint32_t store) {
         dut.eval();
@@ -196,8 +196,8 @@ void test_alu_top(Checks& t, VerilatedContext& context) {
     };
 
     evaluate(16, 9);
-    dut.fwdMux1 = 1;
-    dut.fwdMux2 = 3;
+    dut.alu_input1_select = 1;
+    dut.alu_input2_select = 3;
     evaluate(180, 100);
     dut.alusrc = rv::immediate;
     evaluate(0x12345050, 100);
@@ -208,7 +208,7 @@ void test_alu_top(Checks& t, VerilatedContext& context) {
 
     // Check that the combined ALU dispatches to the correct iterative unit.
     dut.alusrc = rv::rs2;
-    dut.fwdMux1 = dut.fwdMux2 = 0;
+    dut.alu_input1_select = dut.alu_input2_select = 0;
     dut.rs1 = 0xfffffffeu;
     dut.rs2 = 0xffffffffu;
     const struct {
