@@ -182,8 +182,8 @@ void test_alu_top(Checks& t, VerilatedContext& context) {
     dut.aluop = rv::add;
     dut.alusrc = rv::rs2;
     dut.pc = 0xfffffffcu;
-    dut.rs1 = 7;
-    dut.rs2 = 9;
+    dut.alu_input1_base = 7;
+    dut.alu_input2_base = 9;
     dut.imm = 0x12345000;
     dut.alu_input1 = 80;
     dut.alu_input2 = 100;
@@ -209,8 +209,8 @@ void test_alu_top(Checks& t, VerilatedContext& context) {
     // Check that the combined ALU dispatches to the correct iterative unit.
     dut.alusrc = rv::rs2;
     dut.alu_input1_select = dut.alu_input2_select = 0;
-    dut.rs1 = 0xfffffffeu;
-    dut.rs2 = 0xffffffffu;
+    dut.alu_input1_base = 0xfffffffeu;
+    dut.alu_input2_base = 0xffffffffu;
     const struct {
         unsigned op;
         uint32_t result;
@@ -233,6 +233,6 @@ void test_alu_top(Checks& t, VerilatedContext& context) {
         }
         dut.start = 0;
         t.equal("top completion", dut.busy, 0, entry.op);
-        evaluate(entry.result, dut.rs2);
+        evaluate(entry.result, dut.alu_input2_base);
     }
 }

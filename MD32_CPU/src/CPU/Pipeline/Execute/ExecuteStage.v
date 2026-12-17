@@ -28,19 +28,19 @@ module ExecuteStage (
     input wire clk, reset, start,
     input wire [4:0] aluop,
     input wire [1:0] alusrc,
-    input wire [31:0] pc, rs1, rs2, imm,
+    input wire [31:0] pc, alu_input1_base, alu_input2_base, imm,
     input wire [1:0] alu_input1_select, alu_input2_select,
     input wire [31:0] alu_input1, alu_input2,
-    output wire [31:0] ALU_output, store_data,
+    output wire [31:0] ALU_output, selected_input1, store_data,
     output wire zero, busy
 );
 
-wire [31:0] operand_rs1 = alu_input1_select == `FWD_NONE ? rs1 : alu_input1; // Select the correct data for rs1 based on forwarding
-assign store_data = alu_input2_select == `FWD_NONE ? rs2 : alu_input2; // Select the correct data for rs2 based on forwarding
+assign selected_input1 = alu_input1_select == `FWD_NONE ? alu_input1_base : alu_input1;
+assign store_data = alu_input2_select == `FWD_NONE ? alu_input2_base : alu_input2;
 
 wire use_pc = alusrc == `ALUSRC_LINK || alusrc == `ALUSRC_PC_IMM;
 // Select the correct data for the ALU's first operand based on the ALU source.
-wire [31:0] operand_a = use_pc ? pc : operand_rs1;
+wire [31:0] operand_a = use_pc ? pc : selected_input1;
 // Select the correct data for the ALU's second operand based on the ALU source.
 
 wire [31:0] operand_b = alusrc == `ALUSRC_LINK ? `RV_INSTRUCTION_BYTES :

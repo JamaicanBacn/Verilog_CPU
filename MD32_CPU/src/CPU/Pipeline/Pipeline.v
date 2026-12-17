@@ -37,27 +37,18 @@ wire decode_load, decode_store, decode_write, decode_branch, decode_bubble;
 wire [4:0] ex_rs1_addr, ex_rs2_addr;
 wire ifid_bubble, ex_bubble, mem_bubble, wb_bubble;
 
-// Current multi-cycle defaults. PC redirects take priority over sequential stepping.
-wire pc_enable = retire || execute_system;
-wire ifid_enable = fetched;
-wire idex_enable = 1'b1;
-wire exmem_enable = 1'b1;
-wire memwb_enable = 1'b1;
+reg pc_enable, ifid_enable, idex_enable, exmem_enable, memwb_enable;
+reg ifid_flush, idex_flush, exmem_flush, memwb_flush;
 
-// Reserved for per-register flush controls. A flush inserts a bubble.
-wire ifid_flush = 1'b0;
-wire idex_flush = 1'b0;
-wire exmem_flush = 1'b0;
-wire memwb_flush = 1'b0;
-
-wire [31:0] ex_instruction, ex_pc, ex_a, ex_b, ex_imm;
+wire [31:0] ex_instruction, ex_pc, ex_rs1_data, ex_rs2_data, ex_imm;
 wire [4:0] ex_rd, ex_op;
 wire [1:0] ex_src;
 wire ex_load, ex_store, ex_write, ex_branch;
 wire [31:0] alu_result, store_data;
 wire alu_busy, branch_taken;
 
-wire [31:0]alu_input1 , alu_input2;
+wire [31:0] alu_input1, alu_input2, selected_input1;
+wire [1:0] alu_input1_select, alu_input2_select;
 
 wire [31:0] mem_instruction, mem_store_data;
 wire [4:0] mem_rd;
@@ -74,40 +65,33 @@ wire target_unaligned = |branch_target[`RV_INSTRUCTION_ALIGN_BITS - 1:0];
 
 assign i_req_addr = pc;
 
-
-// HAZARD DETECTION UNIT
-
 wire load_use;
 
-always(*) begin
+// The serialized FSM can leave the previous instruction in EX during fetch.
+// Always capture an accepted response while only one instruction is in flight.
+always @(*) begin
+    pc_enable    = retire || execute_system;
+    ifid_enable  = fetched;
+    idex_enable  = 1'b1;
+    exmem_enable = 1'b1;
+    memwb_enable = 1'b1;
+    ifid_flush   = 1'b0;
+    idex_flush   = 1'b0;
+    exmem_flush  = 1'b0;
+    memwb_flush  = 1'b0;
 
-    if( branch_taken && !mem_bubble ) begin
+    if (!fetched && branch_taken && !ex_bubble) begin
+        // Discard younger instructions when EX takes a branch.
         ifid_enable = 1'b0;
-        ifid_flush = 1'b1;
-    end else if( load_use ) begin
-
-        /*        
-        Load use is caught in the id stage.
-        By pausing the if/id stage, the instruction in the id stage will be re-executed on the next clock cycle.
-        The pipeline will stall until the load instruction has completed and can be forwarded to the dependent instruction.
-        By also pausing the program counter the same instruction will be feteched again but now there is a gap so the load can forward the value to the dependent instruction.
-        */
-
-        // Pauing the if/id stage will cause the instruction in the id stage to be re-executed on the next clock cycle. 
+        ifid_flush  = 1'b1;
+        idex_enable = 1'b0;
+        idex_flush  = 1'b1;
+    end else if (!fetched && load_use) begin
+        // Hold the consumer in decode and insert a bubble behind the load.
+        pc_enable   = 1'b0;
         ifid_enable = 1'b0;
-
-        // Flush the idex stage because the instruction will a bubble and the next instruction will be re-executed on the next clock cycle.
-        idex_flush = 1'b1;
-
-        // Pause the program counter so the same instruction will be fetched again but now there is a gap so the load can forward the value to the dependent instruction.
-        Pc_enable = 1'b0;
-
-
-
-    end else begin
-        ifid_enable = fetched;
+        idex_flush  = 1'b1;
     end
-
 end
 
 FetchStage #(.RESET_VECTOR(RESET_VECTOR)) fetch_stage (
@@ -137,22 +121,41 @@ IDEXReg decode_to_execute (
     .RegisterWrite_in(decode_write), .MemRead_in(decode_load),
     .MemWrite_in(decode_store), .Branch_in(decode_branch), .bubble_in(decode_bubble),
     .instruction_out(ex_instruction), .instruction_addr_out(ex_pc), .opcode_out(),
-    .rs1_data_out(ex_a), .rs2_data_out(ex_b), .imm_out(ex_imm),
+    .rs1_data_out(ex_rs1_data), .rs2_data_out(ex_rs2_data), .imm_out(ex_imm),
     .rs1_addr_out(ex_rs1_addr), .rs2_addr_out(ex_rs2_addr), .rd_addr_out(ex_rd),
     .aluop_out(ex_op), .alusrc_out(ex_src), .RegisterWrite_out(ex_write),
     .MemRead_out(ex_load), .MemWrite_out(ex_store), .Branch_out(ex_branch), .bubble_out(ex_bubble)
 );
 
+// The serialized controller can put the same instruction in EX and MEM.
+// Keep bypasses off until the stages hold independent instructions.
+localparam FORWARDING_ENABLED = 1'b0;
+ForwardingUnit forwarding_unit (
+    .memwb_rd(wb_rd), .exmem_rd(mem_rd), .opcode(`RV_OPCODE(ex_instruction)),
+    .exmem_WriteToRegister(mem_write), .memwb_WriteToRegister(wb_write),
+    .exmem_bubble(mem_bubble), .memwb_bubble(wb_bubble), .idex_bubble(ex_bubble),
+    .MemRead(wb_load), .exmem_MemRead(mem_load),
+    .exmem_alu_out(mem_address), .exmem_rs2(mem_store_data),
+    .memwb_alu_out(wb_result), .memwb_memory_out(wb_load_data),
+    .idex_rs1(ex_rs1_addr), .idex_rs2(ex_rs2_addr),
+    .alu_input1_select(alu_input1_select), .alu_input2_select(alu_input2_select),
+    .alu_input1(alu_input1), .alu_input2(alu_input2)
+);
+
 ExecuteStage execute_stage (
     .clk(sys_clk), .reset(reset), .start(start),
-    .aluop(ex_op), .alusrc(ex_src), .pc(ex_pc), .rs1(ex_a), .rs2(ex_b), .imm(ex_imm),
-    .alu_input1_select(`FWD_NONE), .alu_input2_select(`FWD_NONE), .alu_input1(32'b0), .alu_input2(32'b0),
-    .ALU_output(alu_result), .store_data(store_data), .zero(), .busy(alu_busy)
+    .aluop(ex_op), .alusrc(ex_src), .pc(ex_pc), .imm(ex_imm),
+    .alu_input1_base(ex_rs1_data), .alu_input2_base(ex_rs2_data),
+    .alu_input1_select(FORWARDING_ENABLED ? alu_input1_select : `FWD_NONE),
+    .alu_input2_select(FORWARDING_ENABLED ? alu_input2_select : `FWD_NONE),
+    .alu_input1(alu_input1), .alu_input2(alu_input2),
+    .selected_input1(selected_input1), .store_data(store_data),
+    .ALU_output(alu_result), .zero(), .busy(alu_busy)
 );
 
 BranchDecisionUnit branch_unit (
     .instruction_in(ex_instruction), .instruction_addr(ex_pc),
-    .input1(ex_a), .input2(ex_b), .branch_in(ex_branch),
+    .input1(selected_input1), .input2(store_data), .branch_in(ex_branch),
     .branch_out(branch_taken), .branch_destination(branch_target)
 );
 
@@ -212,18 +215,6 @@ HazardDetectionUnit hazard_unit (
     .branch_taken(mem_branch_taken && !mem_bubble), .JmpDestination(branch_target),
     .PCwrite(mem_redirect), .PCSrc1(redirect_target),
     .ifid_reset(), .idex_reset(), .ifid_write(), .load_use(load_use), .halt()
-);
-
-// Forwarding outputs remain disconnected while the FSM serializes instructions.
-ForwardingUnit forward_unit (
-    .idex_rs1(ex_rs1_addr), .idex_rs2(ex_rs2_addr), .opcode(`RV_OPCODE(ex_instruction)),
-    .exmem_rd(mem_rd), .memwb_rd(wb_rd),
-    .exmem_WriteToRegister(mem_write), .memwb_WriteToRegister(wb_write),
-    .idex_bubble(ex_bubble), .exmem_bubble(mem_bubble), .memwb_bubble(wb_bubble),
-    .MemRead(wb_load), .exmem_MemRead(mem_load),
-    .exmem_alu_out(mem_address), .exmem_rs2(mem_store_data),
-    .memwb_alu_out(wb_result), .memwb_memory_out(wb_load_data),
-    .alu_input1_select(), .alu_input2_select(), .alu_input1(), .alu_input2()
 );
 
 endmodule

@@ -64,8 +64,8 @@ void test_integration(Checks& t, VerilatedContext& context) {
         execute.aluop = decode.aluop;
         execute.alusrc = decode.alusrc;
         execute.pc = pc.PC_output;
-        execute.rs1 = decode.rs1_data_out;
-        execute.rs2 = decode.rs2_data_out;
+        execute.alu_input1_base = decode.rs1_data_out;
+        execute.alu_input2_base = decode.rs2_data_out;
         execute.imm = decode.Imm_out;
         execute.start = 1;
         tick(execute);
