@@ -1,8 +1,4 @@
-
-
-
-module Cache
-(
+module Cache (
     input wire clk, reset,
     input wire read_enable, write_enable,
 
@@ -10,8 +6,8 @@ module Cache
     input wire [31:0] write_data,
 
     output wire [31:0] read_data,
-    output wire hit,
-)
+    output wire hit
+);
 
 wire tag;
 wire block_offset;
