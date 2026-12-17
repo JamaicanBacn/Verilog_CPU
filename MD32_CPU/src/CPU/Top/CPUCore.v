@@ -42,7 +42,7 @@ module CPUCore #(
     output wire d_req_valid, d_req_write,
     output wire [31:0] d_req_addr, d_req_wdata,
     output wire [3:0] d_req_wstrb,
-    input wire d_req_ready, d_rsp_valid, d_rsp_error,
+    input wire d_req_ready, data_response_available, d_rsp_error,
     input wire [31:0] d_rsp_rdata,
     output wire d_rsp_ready
 );
@@ -62,7 +62,7 @@ Pipeline #(.RESET_VECTOR(RESET_VECTOR)) pipeline (
     .i_rsp_valid(i_rsp_valid), .i_rsp_error(i_rsp_error), .i_rsp_rdata(i_rsp_rdata),
     .i_rsp_ready(i_rsp_ready), .d_req_valid(d_req_valid), .d_req_write(d_req_write),
     .d_req_addr(d_req_addr), .d_req_wdata(d_req_wdata), .d_req_wstrb(d_req_wstrb),
-    .d_req_ready(d_req_ready), .d_rsp_valid(d_rsp_valid), .d_rsp_error(d_rsp_error),
+    .d_req_ready(d_req_ready), .data_response_available(data_response_available), .d_rsp_error(d_rsp_error),
     .d_rsp_rdata(d_rsp_rdata), .d_rsp_ready(d_rsp_ready), .system_valid(system_valid),
     .system_writeback(system_writeback), .system_redirect(system_redirect), .system_pc(system_pc),
     .csr_rdata(csr_rdata), .execute_system(execute_system), .retire(retire),
@@ -110,7 +110,7 @@ RVFI_Monitor monitor (
     .d_req_addr(d_req_addr),
     .d_req_wdata(d_req_wdata),
     .d_req_wstrb(d_req_wstrb),
-    .d_rsp_valid(d_rsp_valid),
+    .data_response_available(data_response_available),
     .d_rsp_ready(d_rsp_ready),
     .d_rsp_error(d_rsp_error),
     .d_rsp_rdata(d_rsp_rdata),

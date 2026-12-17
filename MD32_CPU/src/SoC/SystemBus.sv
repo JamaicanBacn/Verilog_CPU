@@ -17,7 +17,7 @@ module SystemBus #(
     input wire d_req_valid, d_req_write,
     input wire [31:0] d_req_addr, d_req_wdata,
     input wire [3:0] d_req_wstrb,
-    output wire d_req_ready, d_rsp_valid, d_rsp_error,
+    output wire d_req_ready, data_response_available, d_rsp_error,
     output wire [31:0] d_rsp_rdata,
     input wire d_rsp_ready,
 
@@ -84,7 +84,7 @@ wire consume = !reset && (owner_data ? d_rsp_ready : i_rsp_ready);
 assign ram_rsp_ready = route == RAM && consume;
 assign io_rsp_ready = route == IO && consume;
 assign i_rsp_valid = response && !owner_data;
-assign d_rsp_valid = response && owner_data;
+assign data_response_available = response && owner_data;
 assign i_rsp_rdata = ram_rsp_rdata;
 assign d_rsp_rdata = route == IO ? io_rsp_rdata : ram_rsp_rdata;
 assign i_rsp_error = route == MISS || ram_rsp_error;

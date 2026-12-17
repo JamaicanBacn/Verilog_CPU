@@ -1,5 +1,5 @@
 module EXMEMReg (
-    input wire clk, reset,
+    input wire clk, reset, enable, flush,
     input wire [31:0] instruction_in, Alu_output_in, Alu_input2_in,
     input wire [4:0] rd_addr_in,
     input wire RegisterWrite_in, MemRead_in, MemWrite_in, Branch_in, bubble_in,
@@ -15,7 +15,7 @@ module EXMEMReg (
 );
 
 always @(posedge clk) begin
-    if (reset) begin
+    if (reset || flush) begin
         instruction_out <= 32'b0;
         Alu_output_out <= 32'b0;
         Alu_input2_out <= 32'b0;
@@ -25,7 +25,7 @@ always @(posedge clk) begin
         MemWrite_out <= 1'b0;
         Branch_out <= 1'b0;
         bubble_out <= 1'b1;
-    end else begin
+    end else if (enable) begin
         instruction_out <= instruction_in;
         Alu_output_out <= Alu_output_in;
         Alu_input2_out <= Alu_input2_in;

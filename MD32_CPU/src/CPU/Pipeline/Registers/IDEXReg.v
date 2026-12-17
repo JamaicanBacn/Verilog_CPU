@@ -1,7 +1,7 @@
 `include "./Macros/ISA/InstructionFields.vh"
 
 module IDEXReg (
-    input wire clk, reset,
+    input wire clk, reset, enable, flush,
     input wire [31:0] rs1_data_in, rs2_data_in, imm,
     input wire [31:0] instruction_in, instruction_addr,
     input wire [4:0] rs1_addr_in, rs2_addr_in, rd_addr_in, aluop_in,
@@ -26,7 +26,7 @@ module IDEXReg (
 );
 
 always @(posedge clk) begin
-    if (reset) begin
+    if (reset || flush) begin
         instruction_out <= 32'b0;
         instruction_addr_out <= 32'b0;
         opcode_out <= 7'b0;
@@ -43,7 +43,7 @@ always @(posedge clk) begin
         MemWrite_out <= 1'b0;
         Branch_out <= 1'b0;
         bubble_out <= 1'b1;
-    end else begin
+    end else if (enable) begin
         instruction_out <= instruction_in;
         instruction_addr_out <= instruction_addr;
         opcode_out <= `RV_OPCODE(instruction_in);

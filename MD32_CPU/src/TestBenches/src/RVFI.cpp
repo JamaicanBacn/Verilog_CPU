@@ -12,7 +12,7 @@ void check_monitor(Checks& t, VerilatedContext& context) {
     m.fetched = m.retired = m.retire = m.trap = 0;
     m.i_rsp_valid = m.i_rsp_ready = m.i_rsp_error = 0;
     m.d_req_valid = m.d_req_ready = m.d_req_write = 0;
-    m.d_rsp_valid = m.d_rsp_ready = m.d_rsp_error = 0;
+    m.data_response_available = m.d_rsp_ready = m.d_rsp_error = 0;
     m.system_writeback = m.system_redirect = m.mem_redirect = 0;
     m.wb_write = m.wb_load = 0;
     auto idle = [&] {
@@ -39,12 +39,12 @@ void check_monitor(Checks& t, VerilatedContext& context) {
     idle();
     m.d_req_valid = m.d_req_ready = 0;
     m.d_req_addr = m.d_req_wstrb = 0;
-    m.d_rsp_valid = 1;
+    m.data_response_available = 1;
     idle(); // Response stalled.
     m.d_rsp_ready = 1;
     m.d_rsp_rdata = 0x12348000;
     idle();
-    m.d_rsp_valid = m.d_rsp_ready = 0;
+    m.data_response_available = m.d_rsp_ready = 0;
     m.d_rsp_rdata = 0;
     m.wb_load_data = 0xffffff80;
     m.wb_rd = 2;
@@ -92,7 +92,7 @@ void check_core(Checks& t, VerilatedContext& context) {
     };
     c.reset = 1;
     c.i_req_ready = c.i_rsp_valid = c.i_rsp_error = 0;
-    c.d_req_ready = c.d_rsp_valid = c.d_rsp_error = 0;
+    c.d_req_ready = c.data_response_available = c.d_rsp_error = 0;
     edge();
     c.reset = 0;
     unsigned order = 0;
@@ -116,9 +116,9 @@ void check_core(Checks& t, VerilatedContext& context) {
         unsigned waits = 0, delay = 0;
         for (unsigned cycle = 0; cycle < 128 && !c.rvfi_valid; ++cycle) {
             c.d_req_ready = c.d_req_valid && ++waits == 3;
-            c.d_rsp_valid = delay && --delay == 0;
-            c.d_rsp_error = c.d_rsp_valid && data_error;
-            c.d_rsp_rdata = c.d_rsp_valid ? 0x80001234 : 0;
+            c.data_response_available = delay && --delay == 0;
+            c.d_rsp_error = c.data_response_available && data_error;
+            c.d_rsp_rdata = c.data_response_available ? 0x80001234 : 0;
             if (c.d_req_ready) delay = 4;
             edge();
         }

@@ -13,11 +13,39 @@ void check_controls(Checks& t, Model& stage, unsigned flags, bool bubble) {
     t.equal("side effects", controls, bubble ? 0 : flags, flags);
     t.equal("bubble", stage.bubble_out, bubble, flags);
 }
+
+template <typename Model>
+void check_hold_flush(Checks& t, Model& dut) {
+    dut.bubble_in = 0;
+    dut.RegisterWrite_in = 1;
+    dut.rd_addr_in = 7;
+    tick(dut);
+    dut.enable = 0;
+    dut.rd_addr_in = 9;
+    dut.bubble_in = 1;
+    tick(dut);
+    t.equal("hold destination", dut.rd_addr_out, 7);
+    t.equal("hold write control", dut.RegisterWrite_out, 1);
+    t.equal("hold occupied stage", dut.bubble_out, 0);
+    dut.flush = 1;
+    dut.bubble_in = 0;
+    tick(dut);
+    t.equal("flush overrides hold", dut.bubble_out, 1);
+    t.equal("flush clears destination", dut.rd_addr_out, 0);
+    t.equal("flush suppresses write", dut.RegisterWrite_out, 0);
+    dut.enable = 1;
+    tick(dut);
+    t.equal("flush overrides enable", dut.bubble_out, 1);
+    dut.flush = 0;
+    tick(dut);
+    t.equal("resume after flush", dut.rd_addr_out, 9);
+}
 } // namespace
 
 void test_ifid(Checks& t, VerilatedContext& context) {
     VIFIDReg dut(&context);
-    dut.ifid_write = 1;
+    dut.enable = 1;
+    dut.flush = 0;
     dut.instruction_in = 0xa1ff3fef;
     dut.instruction_addr_in = 0xf0000004;
     dut.reset = 1;
@@ -31,7 +59,7 @@ void test_ifid(Checks& t, VerilatedContext& context) {
     // Latch an instruction, then stall while the inputs change.
     dut.reset = 0;
     tick(dut);
-    dut.ifid_write = 0;
+    dut.enable = 0;
     dut.instruction_in = 0xffffffff;
     dut.instruction_addr_in = 0;
     tick(dut);
@@ -41,7 +69,7 @@ void test_ifid(Checks& t, VerilatedContext& context) {
     t.equal("fetched instruction valid", dut.bubble, 0);
 
     // A flush takes priority over the stall.
-    dut.reset = 1;
+    dut.flush = 1;
     tick(dut);
     t.equal("flush overrides hold", dut.bubble, 1);
     t.equal("flushed instruction clears", dut.instruction_out, 0);
@@ -49,6 +77,8 @@ void test_ifid(Checks& t, VerilatedContext& context) {
 
 void test_idex(Checks& t, VerilatedContext& context) {
     VIDEXReg dut(&context);
+    dut.enable = 1;
+    dut.flush = 0;
     dut.instruction_in = 0x901ff233;
     dut.instruction_addr = 0x80001000;
     dut.rs1_data_in = 0x001133ff;
@@ -87,6 +117,7 @@ void test_idex(Checks& t, VerilatedContext& context) {
         check_controls(t, dut, flags & 15, dut.bubble_in);
     }
 
+    check_hold_flush(t, dut);
     dut.reset = 1;
     dut.bubble_in = 0;
     tick(dut);
@@ -96,6 +127,8 @@ void test_idex(Checks& t, VerilatedContext& context) {
 
 void test_exmem(Checks& t, VerilatedContext& context) {
     VEXMEMReg dut(&context);
+    dut.enable = 1;
+    dut.flush = 0;
     dut.instruction_in = 0x901ff223;
     dut.Alu_output_in = 0x801a0b0c;
     dut.Alu_input2_in = 0xfedcba98;
@@ -117,6 +150,7 @@ void test_exmem(Checks& t, VerilatedContext& context) {
         check_controls(t, dut, flags & 15, dut.bubble_in);
     }
 
+    check_hold_flush(t, dut);
     dut.reset = 1;
     dut.bubble_in = 0;
     tick(dut);
@@ -127,6 +161,8 @@ void test_exmem(Checks& t, VerilatedContext& context) {
 
 void test_memwb(Checks& t, VerilatedContext& context) {
     VMEMWBReg dut(&context);
+    dut.enable = 1;
+    dut.flush = 0;
     dut.Alu_output_in = 0xaf00ffff;
     dut.Memory_output_in = 0xff00afe0;
     dut.rd_addr_in = 31;
@@ -146,6 +182,7 @@ void test_memwb(Checks& t, VerilatedContext& context) {
         t.equal("bubble", dut.bubble_out, dut.bubble_in);
     }
 
+    check_hold_flush(t, dut);
     dut.reset = 1;
     dut.bubble_in = 0;
     tick(dut);

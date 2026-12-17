@@ -36,7 +36,7 @@ module RVFI_Monitor #(
     input wire [XLEN/8-1:0] d_req_wstrb, // MD32 computes byte lanes for loads and stores.
 
     // Memory stage response
-    input wire d_rsp_valid,              // Bus presents a transaction result.
+    input wire data_response_available,              // Bus presents a transaction result.
     input wire d_rsp_ready,              // Core can accept the result.
     input wire d_rsp_error,              // Accepted response indicates an access fault.
     input wire [XLEN-1:0] d_rsp_rdata,   // Raw load word before extraction and extension.
@@ -176,7 +176,7 @@ always @(posedge clk) begin
         saved_mem_rmask <= d_req_write ? 0 : d_req_wstrb;
         saved_mem_wmask <= d_req_write ? d_req_wstrb : 0;
         saved_mem_wdata <= d_req_write ? d_req_wdata : 0;
-    end else if (memory_pending && d_rsp_valid && d_rsp_ready) begin
+    end else if (memory_pending && data_response_available && d_rsp_ready) begin
         memory_pending <= 0;
         memory_complete <= !d_rsp_error;
         if (|saved_mem_rmask)

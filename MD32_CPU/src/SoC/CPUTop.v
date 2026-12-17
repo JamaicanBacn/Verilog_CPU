@@ -40,7 +40,7 @@ wire i_rsp_ready;
 wire d_req_valid, d_req_write;
 wire [31:0] d_req_addr, d_req_wdata;
 wire [3:0] d_req_wstrb;
-wire d_req_ready, d_rsp_valid, d_rsp_error;
+wire d_req_ready, data_response_available, d_rsp_error;
 wire [31:0] d_rsp_rdata;
 wire d_rsp_ready;
 wire core_fault;
@@ -54,7 +54,7 @@ CPUCore #(.RESET_VECTOR(RAM_BASE)) core (
     .d_req_valid(d_req_valid), .d_req_write(d_req_write),
     .d_req_addr(d_req_addr), .d_req_wdata(d_req_wdata),
     .d_req_wstrb(d_req_wstrb),
-    .d_req_ready(d_req_ready), .d_rsp_valid(d_rsp_valid), .d_rsp_error(d_rsp_error),
+    .d_req_ready(d_req_ready), .data_response_available(data_response_available), .d_rsp_error(d_rsp_error),
     .d_rsp_rdata(d_rsp_rdata),
     .d_rsp_ready(d_rsp_ready)
 );
@@ -84,7 +84,7 @@ SystemBus #(.RAM_BASE(RAM_BASE), .IO_BASE(UART_BASE), .IO_BYTES(32'h100c)) bus (
     .d_req_valid(d_req_valid), .d_req_write(d_req_write),
     .d_req_addr(d_req_addr), .d_req_wdata(d_req_wdata),
     .d_req_wstrb(d_req_wstrb),
-    .d_req_ready(d_req_ready), .d_rsp_valid(d_rsp_valid), .d_rsp_error(d_rsp_error),
+    .d_req_ready(d_req_ready), .data_response_available(data_response_available), .d_rsp_error(d_rsp_error),
     .d_rsp_rdata(d_rsp_rdata),
     .d_rsp_ready(d_rsp_ready),
     .ram_req_valid(ram_req_valid),

@@ -1,5 +1,5 @@
 module MEMWBReg (
-    input wire clk, reset,
+    input wire clk, reset, enable, flush,
     input wire [31:0] Alu_output_in, Memory_output_in,
     input wire [4:0] rd_addr_in,
     input wire RegisterWrite_in, MemRead_in, bubble_in,
@@ -12,14 +12,14 @@ module MEMWBReg (
 );
 
 always @(posedge clk) begin
-    if (reset) begin
+    if (reset || flush) begin
         Alu_output_out <= 32'b0;
         Memory_output_out <= 32'b0;
         rd_addr_out <= 5'b0;
         RegisterWrite_out <= 1'b0;
         MemRead_out <= 1'b0;
         bubble_out <= 1'b1;
-    end else begin
+    end else if (enable) begin
         Alu_output_out <= Alu_output_in;
         Memory_output_out <= Memory_output_in;
         rd_addr_out <= rd_addr_in;

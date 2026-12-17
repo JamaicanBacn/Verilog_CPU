@@ -67,15 +67,15 @@ struct Bus {
     void cycle(VCPUCore& c) {
         c.i_req_ready = c.d_req_ready = 0;
         c.i_rsp_valid = instruction && remaining == 1;
-        c.d_rsp_valid = data && remaining == 1;
+        c.data_response_available = data && remaining == 1;
         c.i_rsp_error = c.i_rsp_valid && error;
-        c.d_rsp_error = c.d_rsp_valid && error;
+        c.d_rsp_error = c.data_response_available && error;
         // Poison idle cycles so sampling a response early cannot succeed by accident.
         c.i_rsp_rdata = c.i_rsp_valid ? word : 0xdeadbeef;
-        c.d_rsp_rdata = c.d_rsp_valid ? word : 0xbad0cafe;
+        c.d_rsp_rdata = c.data_response_available ? word : 0xbad0cafe;
         c.sys_clk = 0;
         c.eval();
-        if ((c.i_rsp_valid && !c.i_rsp_ready) || (c.d_rsp_valid && !c.d_rsp_ready))
+        if ((c.i_rsp_valid && !c.i_rsp_ready) || (c.data_response_available && !c.d_rsp_ready))
             throw std::runtime_error("Core did not accept its pending response");
         const bool requesting = c.i_req_valid || c.d_req_valid;
         if (requesting && (remaining || (c.i_req_valid && c.d_req_valid)))

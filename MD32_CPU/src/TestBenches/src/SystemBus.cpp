@@ -36,7 +36,7 @@ void test_bus(Checks& t, VerilatedContext& context) {
     b.d_req_write = 0;
     b.ram_rsp_valid = b.ram_rsp_error = 1;
     tick(b);
-    t.equal("response held", b.d_rsp_valid && b.d_rsp_error, true);
+    t.equal("response held", b.data_response_available && b.d_rsp_error, true);
     t.equal("no early request", b.io_req_valid || b.ram_req_valid, false);
     t.equal("target stalled", b.ram_rsp_ready, 0);
     b.d_rsp_ready = 1;
@@ -50,7 +50,7 @@ void test_bus(Checks& t, VerilatedContext& context) {
     b.ram_rsp_rdata = 0x12345678;
     b.i_rsp_ready = 1;
     b.eval();
-    t.equal("fetch only", b.i_rsp_valid && !b.d_rsp_valid, true);
+    t.equal("fetch only", b.i_rsp_valid && !b.data_response_available, true);
     t.equal("instruction", b.i_rsp_rdata, 0x12345678);
     tick(b);
     b.ram_rsp_valid = 0;
@@ -62,7 +62,7 @@ void test_bus(Checks& t, VerilatedContext& context) {
     b.io_rsp_valid = 1;
     b.io_rsp_rdata = 42;
     b.eval();
-    t.equal("IO response", b.d_rsp_valid && b.io_rsp_ready && !b.d_rsp_error, true);
+    t.equal("IO response", b.data_response_available && b.io_rsp_ready && !b.d_rsp_error, true);
     t.equal("IO value", b.d_rsp_rdata, 42);
     tick(b);
     b.io_rsp_valid = 0;
@@ -80,7 +80,7 @@ void test_bus(Checks& t, VerilatedContext& context) {
         b.eval();
         t.equal("miss isolated", b.ram_req_valid || b.io_req_valid, false, addr);
         tick(b);
-        t.equal("access fault", b.d_rsp_valid && b.d_rsp_error, true, addr);
+        t.equal("access fault", b.data_response_available && b.d_rsp_error, true, addr);
         b.d_req_valid = 0;
         tick(b);
     }

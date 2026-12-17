@@ -1,7 +1,7 @@
 `include "./Macros/ISA/InstructionFields.vh"
 
 module IFIDReg (
-    input wire clk, reset, ifid_write,
+    input wire clk, reset, enable, flush,
     input wire [31:0] instruction_in, instruction_addr_in,
     output reg [31:0] instruction_out,
     output reg [31:0] instruction_addr_out,
@@ -10,12 +10,12 @@ module IFIDReg (
 );
 
 always @(posedge clk) begin
-    if (reset) begin
+    if (reset || flush) begin
         instruction_out <= 32'b0;
         instruction_addr_out <= 32'b0;
         bubble <= 1'b1;
         opcode <= 7'b0;
-    end else if (ifid_write) begin
+    end else if (enable) begin
         instruction_out <= instruction_in;
         instruction_addr_out <= instruction_addr_in;
         bubble <= 1'b0;

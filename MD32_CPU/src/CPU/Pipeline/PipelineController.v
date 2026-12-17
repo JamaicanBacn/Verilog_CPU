@@ -1,85 +1,92 @@
-// One instruction remains active until writeback, system execution or a trap.
 module PipelineController (
     input wire sys_clk, reset, system_redirect, system_valid,
     input wire i_req_ready, i_rsp_valid, i_rsp_error,
-    input wire d_req_ready, d_rsp_valid, d_rsp_error,
+    input wire d_req_ready, data_response_available, d_rsp_error,
+    input wire ifid_bubble, ex_bubble, mem_bubble, wb_bubble, load_use,
     input wire memory_access, misaligned, alu_busy,
     input wire decode_bubble, branch_taken, target_unaligned,
+
+    output wire pc_enable, idex_enable, exmem_enable, memwb_enable,
+    output wire ifid_flush, idex_flush, exmem_flush, memwb_flush,
     output wire fault, i_req_valid, i_rsp_ready, d_req_valid, d_rsp_ready,
-    output wire fetched, complete, retire, execute_system, start,
+    output wire fetched, retire, execute_system, start,
     output wire fetch_error, decode_error, target_misaligned,
     output wire data_misaligned, data_error
 );
 
-localparam [3:0] FETCH_REQUEST = 0, FETCH_RESPONSE = 1, DECODE = 2,
-                 EXECUTE = 3, EXECUTE_WAIT = 4, MEMORY = 5,
-                 DATA_RESPONSE = 6, WRITEBACK = 7, FAULT = 8,
-                 SYSTEM_EXECUTE = 9;
+// Readiness propagates from WB to IF. A stage can accept a replacement
+// on the same edge that its current instruction moves forward.
+reg fetch_pending, data_pending, ex_started, system_pending;
 
-reg [3:0] state;
+// WB retires in one cycle, including when MEM has a replacement ready.
+assign retire = !wb_bubble && !reset;
+wire wb_ready = !reset && (wb_bubble || retire);
 
-// One instruction owns the stage registers and at most one memory port
-// until retirement. Its PC and IF/ID payload stay stable through memory
-// waits and multicycle arithmetic. Register writes happen only at retirement.
-assign fetched = state == FETCH_RESPONSE && i_rsp_valid && !i_rsp_error;
-assign complete = (state == MEMORY && !memory_access) ||
-                  (state == DATA_RESPONSE && d_rsp_valid && !d_rsp_error);
-assign retire = state == WRITEBACK && !reset;
-// System instructions commit here while the fetched instruction is still latched.
-assign execute_system = state == SYSTEM_EXECUTE && !reset;
+// MEM holds a load or store through request acceptance and response.
+assign data_misaligned = !mem_bubble && memory_access && misaligned;
+assign d_req_valid = !reset && !mem_bubble && memory_access && !misaligned && !data_pending;
+assign d_rsp_ready = data_pending && wb_ready;
+wire data_response = d_rsp_ready && data_response_available;
+assign data_error = data_response && d_rsp_error;
+wire mem_done = !mem_bubble && (!memory_access || (data_response && !d_rsp_error));
+assign memwb_enable = mem_done && wb_ready;
+wire mem_ready = mem_bubble || memwb_enable;
 
-assign fault = state == FAULT;
-assign i_req_valid = !reset && state == FETCH_REQUEST;
-assign i_rsp_ready = state == FETCH_RESPONSE;
+// EX starts once and holds its result if MEM is occupied.
+assign start = !reset && !ex_bubble && !ex_started;
+wire ex_done = !ex_bubble && ex_started && !alu_busy;
+assign target_misaligned = ex_done && branch_taken && target_unaligned;
+assign exmem_enable = ex_done && !target_misaligned && mem_ready;
+wire ex_ready = ex_bubble || exmem_enable;
 
-assign d_req_valid = !reset && state == MEMORY && memory_access && !misaligned;
-assign d_rsp_ready = state == DATA_RESPONSE;
+// ID keeps a dependent instruction until its operands and EX are ready.
+// System instructions stay in IF/ID through their commit cycle.
+wire decode = !ifid_bubble && !system_pending && !load_use;
+assign decode_error = decode && decode_bubble;
+assign execute_system = system_pending && !reset;
+assign idex_enable = decode && !system_valid && !decode_bubble && ex_ready;
+wire id_ready = ifid_bubble || idex_enable || execute_system;
 
-assign start = state == EXECUTE;
+// IF has one outstanding request slot. Keep the shared PC and trap
+// interface serialized until each instruction carries its own PC.
+wire if_ready = !fetch_pending && id_ready;
+wire empty = ifid_bubble && ex_bubble && mem_bubble && wb_bubble;
+assign i_req_valid = !reset && empty && if_ready;
+assign i_rsp_ready = fetch_pending && id_ready;
+assign fetched = i_rsp_ready && i_rsp_valid && !i_rsp_error;
 assign fetch_error = i_rsp_ready && i_rsp_valid && i_rsp_error;
-assign decode_error = state == DECODE && decode_bubble;
-assign target_misaligned = state == EXECUTE_WAIT && !alu_busy && branch_taken && target_unaligned;
-assign data_misaligned = state == MEMORY && memory_access && misaligned;
-assign data_error = d_rsp_ready && d_rsp_valid && d_rsp_error;
+assign pc_enable = retire || execute_system;
 
+// Flush wins over enable in the registers. Clear a departing instruction
+// only if no replacement arrives, unless a system redirect discards it.
+assign ifid_flush = system_redirect || ((execute_system || idex_enable) && !fetched);
+assign idex_flush = system_redirect || (exmem_enable && !idex_enable);
+assign exmem_flush = system_redirect || (memwb_enable && !exmem_enable);
+assign memwb_flush = system_redirect || (retire && !memwb_enable);
 
-// State machine transitions on the rising edge of sys_clk. The reset signal is synchronous.
+// A pending operation must still have its owning stage.
+assign fault = (fetch_pending && !empty) || (data_pending && mem_bubble) ||
+               (ex_started && ex_bubble) || (system_pending && ifid_bubble);
 
 always @(posedge sys_clk) begin
-    if (reset) begin
-        state <= FETCH_REQUEST;
-    end else if (system_redirect) begin
-        // Trap entry and MRET redirect the PC on this same clock edge.
-        state <= FETCH_REQUEST;
+    if (reset || system_redirect) begin
+        fetch_pending <= 1'b0;
+        data_pending <= 1'b0;
+        ex_started <= 1'b0;
+        system_pending <= 1'b0;
     end else begin
-        case (state)
-            FETCH_REQUEST: if (i_req_ready)
-                state <= FETCH_RESPONSE;
-            FETCH_RESPONSE: if (i_rsp_valid)
-                state <= DECODE;
-            DECODE:
-                state <= system_valid ? SYSTEM_EXECUTE : EXECUTE;
-            SYSTEM_EXECUTE:
-                state <= FETCH_REQUEST;
-            EXECUTE:
-                state <= EXECUTE_WAIT;
-            EXECUTE_WAIT: if (!alu_busy)
-                state <= MEMORY;
-            MEMORY: begin
-                if (!memory_access)
-                    state <= WRITEBACK;
-                else if (d_req_ready)
-                    state <= DATA_RESPONSE;
-            end
-            DATA_RESPONSE: if (d_rsp_valid)
-                state <= WRITEBACK;
-            WRITEBACK:
-                state <= FETCH_REQUEST;
-            FAULT:
-                state <= FAULT;
-            default:
-                state <= FAULT;
-        endcase
+        if (i_req_valid && i_req_ready)
+            fetch_pending <= 1'b1;
+        else if (i_rsp_ready && i_rsp_valid)
+            fetch_pending <= 1'b0;
+
+        if (d_req_valid && d_req_ready)
+            data_pending <= 1'b1;
+        else if (d_rsp_ready && data_response_available)
+            data_pending <= 1'b0;
+
+        ex_started <= start || (ex_started && !exmem_enable);
+        system_pending <= decode && system_valid;
     end
 end
 
