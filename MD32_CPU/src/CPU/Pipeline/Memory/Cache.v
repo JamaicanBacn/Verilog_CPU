@@ -14,4 +14,4 @@ wire block_offset;
 
 
 
-end module;
+endmodule
