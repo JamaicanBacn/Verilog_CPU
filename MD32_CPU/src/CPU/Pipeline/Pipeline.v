@@ -4,10 +4,10 @@
 
 module Pipeline #(parameter [31:0] RESET_VECTOR = 0) (
     input wire sys_clk, reset,
-    output wire fault,
-    output wire i_req_valid,
-    output wire [31:0] i_req_addr,
-    input wire i_req_ready, instruction_response_available, i_rsp_error,
+    output wire fault,  // if a fault occurs
+    output wire i_req_valid, // checks if the instruction request is now ready
+    output wire [31:0] i_req_addr, // adress of the instruction request
+    input wire i_req_ready, instruction_response_available, i_rsp_error, 
     input wire [31:0] i_rsp_rdata,
     output wire i_rsp_ready,
 
