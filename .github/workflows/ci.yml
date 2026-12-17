@@ -76,6 +76,9 @@ jobs:
       - name: Check RVFI against Spike and exercise mismatch detection
         run: make -j4 differential-test
 
+      - name: Require one ALU retirement per clock after pipeline fill
+        run: make -j4 ipc-test
+
       - name: Check seeded programs, coverage and deterministic failure replay
         run: |
           make -j4 random-test

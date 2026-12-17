@@ -122,6 +122,26 @@ Start with [CPUCore](MD32_CPU/src/CPU/Top/CPUCore.v) for the processor, the [pip
 
 The current bare-metal target is RV32IM with `Zicsr` and `Zifencei` in machine mode. Linux with virtual memory needs additional CPU and platform features, including atomics, supervisor and user modes, interrupts, and Sv32 address translation.
 
+## Phase 4.5 throughput
+
+Run `make -j4 ipc-test` from the repository root with the differential toolchain installed.
+CI and `make test-all` run the same test. Each stream contains 4,096 instructions.
+Spike checks every retirement. The test checks the PC and requires exactly one clock
+between each pair of retirements inside the stream, excluding startup and exit.
+
+| Stream | One-clock intervals | Steady-state IPC |
+| --- | ---: | ---: |
+| Independent ADDI | 4,095 / 4,095 | 1.00 |
+| Independent ADD | 4,095 / 4,095 | 1.00 |
+| ADDI using the previous result | 4,095 / 4,095 | 1.00 |
+
+The independent ADDI baseline at `fecf479` took two clocks per retirement.
+Single-cycle EX and overlapping fetch transfers remove both sources of bubbles.
+These measurements assume a ready bus and one-clock instruction responses.
+SDRAM waits, data accesses, redirects, system operations and multiply/divide
+can lower application throughput. The FPGA timing build checks the clock period
+separately from this simulation.
+
 ## RTL constants
 
 The headers under `MD32_CPU/src/Macros` group constants by the hardware that uses them. State-machine states and values derived from the local logic stay with their modules. The [datasheet and specification index](docs/datasheets/README.md) lists the local PDFs and the pages that explain these constants.
@@ -135,7 +155,7 @@ The headers under `MD32_CPU/src/Macros` group constants by the hardware that use
 
 ## System bus, UART and GPIO
 
-[`SystemBus`](MD32_CPU/src/SoC/SystemBus.sv) accepts one transaction at a time. On contention it alternates between instruction and data requests. Hold each request and its byte address, data and write strobes stable until `valid && ready` on a rising edge. Targets return a separate response starting no earlier than the following cycle and hold it until accepted. Reset cancels pending transfers on both sides.
+[`SystemBus`](MD32_CPU/src/SoC/SystemBus.sv) keeps one outstanding transaction. It can accept a replacement on the edge that consumes the previous response. On contention it alternates between instruction and data requests. Hold each request and its byte address, data and write strobes stable until `valid && ready` on a rising edge. Targets return a separate response starting no earlier than the following cycle and hold it until accepted. Reset cancels pending transfers on both sides.
 
 | Default physical range | Target |
 | --- | --- |
@@ -254,6 +274,7 @@ Run these from the repository root in Debian after `make spike-setup`.
 
 ```sh
 make -j4 differential-test
+make -j4 ipc-test
 make differential IMAGE=software/build/fibonacci.elf MAX_CYCLES=1000000
 # Requires make architecture-setup as well
 make -j4 differential-architecture-test
@@ -354,6 +375,7 @@ make -C MD32_CPU/src -j4 MachineTrap
 | `stress-test` (repository root) | Requires 100 distinct seeds, at least one million matching records and every required coverage bin. |
 | `test-all` (repository root) | Runs lint, RTL, software, board simulation, Spike, both ACT4 runners and randomized verification including stress. |
 | `differential` (repository root) | Builds the Spike comparator. Supply `IMAGE=path/to/file.elf` or a flat `.bin` to run one program. |
+| `ipc-test` (repository root) | Requires 4,095 consecutive one-clock RVFI intervals for each 4,096-instruction ADD, ADDI and dependent ADDI stream, with Spike checking results. |
 | `differential-test` (repository root) | Checks mismatch detection and compares C programs, directed traps and seeded instructions against Spike one RVFI record at a time. |
 | `differential-architecture-test` (repository root) | Runs all 54 configured ACT4 programs with simultaneous MD32 and Spike comparison. |
 | `spike-test` (repository root) | Runs one shared RV32 ELF on Spike and MD32, verifies Spike commit logging and checks both exit statuses. |

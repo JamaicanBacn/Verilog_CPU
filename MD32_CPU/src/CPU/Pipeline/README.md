@@ -10,7 +10,7 @@ and pending operations to drive stage enables and flushes.
 | --- | --- | --- |
 | [Fetch](Fetch/FetchStage.v) | Request the PC and capture a successful response in IF/ID. | `fetched`, `pc`, `instruction` |
 | [Decode](Decode/DecodeStage.v) | Read registers, form the immediate and choose controls. System instructions take the separate system execution path. | `decode_a`, `decode_b`, `decode_rd` |
-| [Execute](Execute/ExecuteStage.v) | Start the ALU and wait for it to finish. [BranchDecisionUnit](Execute/BranchDecisionUnit.v) computes the target alongside it. | `ex_op`, `alu_busy`, `branch_taken` |
+| [Execute](Execute/ExecuteStage.v) | Transfer basic ALU results immediately. Multiply and divide launch once and wait for completion. [BranchDecisionUnit](Execute/BranchDecisionUnit.v) computes the target alongside it. | `ex_op`, `alu_busy`, `branch_taken` |
 | [Memory](Memory/MemoryStage.v) | Check alignment and select byte lanes. Loads and stores wait for a response. Other operations can complete immediately. | `mem_address`, `d_req_valid`, `memwb_enable` |
 | [Writeback](Writeback/WritebackStage.v) | Select the ALU result, load data or CSR value and gate the register write. | `wb_rd`, `write_en`, `write_data` |
 
@@ -24,11 +24,19 @@ its payload and control bits.
 Each stage accepts a replacement on the edge its current instruction
 advances. Without a replacement the departing stage becomes a bubble.
 [ForwardingUnit](ForwardingUnit.v) selects operands for both the ALU and
-branch comparison. EX holds those values while a multicycle operation runs.
+branch comparison. EX saves both operands on the start edge so they survive
+a MEM stall or multicycle operation even after the forwarding source retires.
+An immediate transfer clears the started flag for the next instruction.
 System instructions and illegal encodings wait for older instructions to drain.
 
 The shared bus accepts one outstanding transaction. Loads and stores reserve
-it from decode through the data response. `instruction_response_available`
+it from the incoming instruction response through the data response.
+For other instructions the next request can replace a response on the same
+edge. The PC advances on request acceptance. `response_pc` tags the returning
+word or fault while `pc` already addresses the next instruction.
+Run `make ipc-test` at the repository root to check this path with Spike.
+
+`instruction_response_available`
 and `data_response_available` indicate responses, including faults. The
 corresponding ready signal must also be high to consume a response.
 
