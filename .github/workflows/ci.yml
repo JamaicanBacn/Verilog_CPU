@@ -25,4 +25,71 @@ jobs:
           persist-credentials: false
 
       - name: Lint and test, including SDRAM boot
-        run: make -C Single_Cycle/src -j4 lint test
+        run: make -C MD32_CPU/src -j4 lint test
+
+  software:
+    name: GCC to RV32IM software regression
+    runs-on: ubuntu-24.04
+    container: debian:13
+    timeout-minutes: 15
+
+    steps:
+      - name: Install Verilator and the bare-metal cross toolchain
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git g++ make verilator python3 \
+            gcc-riscv64-unknown-elf binutils-riscv64-unknown-elf
+          riscv64-unknown-elf-gcc --version
+
+      - name: Check out the repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Compile C, boot ELF and binary images, and check UART and exit codes
+        run: make -j4 software-test
+
+      - name: Boot the FPGA ROM twice and verify SDRAM, GPIO and serial pins
+        run: make -j4 board-test
+
+  differential:
+    name: MD32 RVFI against Spike
+    runs-on: ubuntu-24.04
+    container: debian:13
+    timeout-minutes: 45
+    steps:
+      - name: Install Spike and Verilator build dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git gettext-base \
+            build-essential pkg-config python3 verilator device-tree-compiler \
+            libboost-regex-dev libboost-system-dev gcc-riscv64-unknown-elf binutils-riscv64-unknown-elf
+
+      - name: Check out the repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Build the pinned reference model
+        run: make spike-setup
+
+      - name: Check RVFI against Spike and exercise mismatch detection
+        run: make -j4 differential-test
+
+      - name: Check seeded programs, coverage and deterministic failure replay
+        run: |
+          make -j4 random-test
+          make -j4 coverage
+          make -j4 replay-test
+
+      - name: Require 100 seeds and a million matching RVFI records
+        run: make -j4 stress-test
+
+      - name: Save MS3 coverage and failing programs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: md32-ms3
+          path: MD32_CPU/src/obj_dir/ms3/
+          if-no-files-found: ignore
+          retention-days: 14

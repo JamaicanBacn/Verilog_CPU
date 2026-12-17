@@ -17,4 +17,4 @@ These local copies match the publisher revisions linked in the RTL headers. Page
 
 ## CPU memory port
 
-The CPU-to-SDRAM port is defined by this project. [MemoryAccess.v](../../Single_Cycle/src/CPU/Memory/MemoryAccess.v) maps loads and stores to byte lanes, and [SDRAM.sv](../../Single_Cycle/src/CPU/Memory/SDRAM.sv) implements the request/response handshake and converts write strobes to the chip's data mask signals.
+The CPU-to-SDRAM port is defined by this project. [MemoryAccess.v](../../MD32_CPU/src/CPU/Pipeline/Memory/MemoryAccess.v) maps loads and stores to byte lanes, and [SDRAM.sv](../../MD32_CPU/src/SoC/SDRAM.sv) implements the request/response handshake and converts write strobes to the chip's data mask signals.

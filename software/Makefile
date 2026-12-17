@@ -10,7 +10,7 @@ PROGRAM ?= hello_world
 OUT := build/$(PROGRAM)
 
 # Compile the entire small image together so each example gets its own map.
-SOURCES := startup/crt0.S drivers/uart.c examples/$(PROGRAM)/main.c
+SOURCES := startup/crt0.S drivers/uart.c drivers/console.c examples/$(PROGRAM)/main.c
 LINK := -nostdlib -T startup/linker.ld -Wl,-Map,$(OUT).map
 
 .PHONY: all disasm

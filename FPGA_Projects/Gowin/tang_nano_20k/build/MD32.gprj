@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE gowin-fpga-project>
+<Project>
+    <Template>FPGA</Template>
+    <Version>5</Version>
+    <Device name="GW2AR-18C" pn="GW2AR-LV18QN88C8/I7">gw2ar18c-000</Device>
+    <FileList>
+        <File path="../../../../MD32_CPU/src/SoC/BootLoader.v" type="file.verilog" enable="1"/>
+        <File path="../../../../MD32_CPU/src/SoC/BootRom.v" type="file.verilog" enable="1"/>
+        <File path="../../../../MD32_CPU/src/CPU/Pipeline/ForwardingUnit.v" type="file.verilog" enable="1"/>
+        <File path="../../../../MD32_CPU/src/CPU/Pipeline/HazardDetectionUnit.v" type="file.verilog" enable="1"/>
+        <File path="../../../../MD32_CPU/src/CPU/Privileged/MachineTrap.v" type="file.verilog" enable="1"/>
+        <File path="../../../../MD32_CPU/src/CPU/Pipeline/Fetch/FetchStage.v" type="file.verilog" enable="1"/>
+        <File path="../../../../MD32_CPU/src/CPU/Pipeline/Memory/MemoryStage.v" type="file.verilog" enable="1"/>
+        <File path="../../../../MD32_CPU/src/CPU/Pipeline/Pipeline.v" type="file.verilog" enable="1"/>
+        <File path="../../../../MD32_CPU/src/CPU/Pipeline/PipelineController.v" type="file.verilog" enable="1"/>
+        <File path="../../../../MD32_CPU/src/CPU/Pipeline/Registers/EXMEMReg.v" type="file.verilog" enable="1"/>
+        <File path="../../../../MD32_CPU/src/CPU/Pipeline/Registers/IDEXReg.v" type="file.verilog" enable="1"/>
+        <File path="../../../../MD32_CPU/src/CPU/Pipeline/Registers/IFIDReg.v" type="file.verilog" enable="1"/>
+        <File path="../../../../MD32_CPU/src/CPU/Pipeline/Registers/MEMWBReg.v" type="file.verilog" enable="1"/>
+        <File path="../../../../MD32_CPU/src/CPU/Pipeline/Writeback/WritebackStage.v" type="file.verilog" enable="1"/>
+        <File path="../../../../MD32_CPU/src/CPU/Pipeline/Decode/ImmGen.v" type="file.verilog" enable="1"/>
+        <File path="../../../../MD32_CPU/src/CPU/Pipeline/Decode/InstructionDecoder.v" type="file.verilog" enable="1"/>
+        <File path="../../../../MD32_CPU/src/CPU/Pipeline/Decode/RegFile.v" type="file.verilog" enable="1"/>
+        <File path="../../../../MD32_CPU/src/CPU/Pipeline/Execute/BasicALU.v" type="file.verilog" enable="1"/>
+        <File path="../../../../MD32_CPU/src/CPU/Pipeline/Execute/BranchDecisionUnit.v" type="file.verilog" enable="1"/>
+        <File path="../../../../MD32_CPU/src/CPU/Pipeline/Execute/DivisionUnit.v" type="file.verilog" enable="1"/>
+        <File path="../../../../MD32_CPU/src/CPU/Pipeline/Execute/MultiplicationUnit.v" type="file.verilog" enable="1"/>
+        <File path="../../../../MD32_CPU/src/CPU/Pipeline/Fetch/BTB.v" type="file.verilog" enable="1"/>
+        <File path="../../../../MD32_CPU/src/CPU/Pipeline/Fetch/ProgramCounter.v" type="file.verilog" enable="1"/>
+        <File path="../../../../MD32_CPU/src/CPU/Pipeline/Memory/MemoryAccess.v" type="file.verilog" enable="1"/>
+        <File path="../../../../MD32_CPU/src/SoC/SDRAM.sv" type="file.verilog" enable="1"/>
+        <File path="../../../../MD32_CPU/src/SoC/SystemBus.sv" type="file.verilog" enable="1"/>
+        <File path="../../../../MD32_CPU/src/SoC/Gpio.sv" type="file.verilog" enable="1"/>
+        <File path="../../../../MD32_CPU/src/SoC/Uart.sv" type="file.verilog" enable="1"/>
+        <File path="../../../../MD32_CPU/src/CPU/Pipeline/Execute/ExecuteStage.v" type="file.verilog" enable="1"/>
+        <File path="../../../../MD32_CPU/src/CPU/Top/CPUCore.v" type="file.verilog" enable="1"/>
+        <File path="../../../../MD32_CPU/src/SoC/CPURomTop.v" type="file.verilog" enable="1"/>
+        <File path="../../../../MD32_CPU/src/SoC/CPUTop.v" type="file.verilog" enable="1"/>
+        <File path="../../../../MD32_CPU/src/CPU/Pipeline/Decode/DecodeStage.v" type="file.verilog" enable="1"/>
+        <File path="../../../../MD32_CPU/src/SoC/MemoryController.sv" type="file.verilog" enable="1"/>
+        <File path="../ImageRom.sv" type="file.verilog" enable="1"/>
+        <File path="../BoardTop.sv" type="file.verilog" enable="1"/>
+        <File path="../pins.cst" type="file.cst" enable="1"/>
+        <File path="../timing.sdc" type="file.sdc" enable="1"/>
+    </FileList>
+</Project>

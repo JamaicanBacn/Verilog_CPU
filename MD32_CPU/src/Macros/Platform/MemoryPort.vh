@@ -1,8 +1,8 @@
 `ifndef CPU_PLATFORM_MEMORY_PORT_VH
 `define CPU_PLATFORM_MEMORY_PORT_VH
 
-// Project-local CPU-to-SDRAM port. See ../../CPU/Memory/MemoryAccess.v for
-// byte selection and ../../CPU/Memory/SDRAM.sv for the request and response.
+// Project-local CPU-to-SDRAM port. See ../../CPU/Pipeline/Memory/MemoryAccess.v for
+// byte selection and ../../SoC/SDRAM.sv for the request and response.
 // RISC-V Volume I, section 2.6, defines byte addressing and load/store sizes.
 // https://docs.riscv.org/reference/isa/v20240411/_attachments/riscv-unprivileged.pdf#page=50
 `define MEM_BYTE_OFFSET_BITS   2  // The low two address bits select one of four byte lanes.

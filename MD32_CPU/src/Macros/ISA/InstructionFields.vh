@@ -1,6 +1,14 @@
 `ifndef CPU_ISA_INSTRUCTION_FIELDS_VH
 `define CPU_ISA_INSTRUCTION_FIELDS_VH
 
+// RV32 instruction fields. Pass a 32-bit instruction signal from any stage.
+`define RV_OPCODE(inst) inst[6:0]
+`define RV_RD(inst)     inst[11:7]
+`define RV_FUNCT3(inst) inst[14:12]
+`define RV_RS1(inst)    inst[19:15]
+`define RV_RS2(inst)    inst[24:20]
+`define RV_FUNCT7(inst) inst[31:25]
+
 // RISC-V Volume I, sections 2.1–2.2, describes x0 and four-byte alignment
 // for a core using only 32-bit instructions. Section 2.5.1 describes JALR.
 // https://docs.riscv.org/reference/isa/v20240411/_attachments/riscv-unprivileged.pdf#page=40

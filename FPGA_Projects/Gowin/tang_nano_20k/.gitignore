@@ -1,0 +1,10 @@
+/impl/
+/build.log
+/build/*
+!/build/MD32.gprj
+!/build/impl/
+/build/impl/*
+!/build/impl/MD32_process_config.json
+/temp/
+/*.log
+/*.gprj.user

@@ -7,11 +7,16 @@
 #define UART_STATUS   (*(volatile uint32_t *)(UART_BASE + 4u))
 #define UART_TX_READY (1u << 0)
 
-void uart_putchar(char byte)
+void uart_flush(void)
 {
     while ((UART_STATUS & UART_TX_READY) == 0) {
         // Wait for the previous frame to finish.
     }
+}
+
+void uart_putchar(char byte)
+{
+    uart_flush();
     UART_DATA = (uint8_t)byte;
 }
 

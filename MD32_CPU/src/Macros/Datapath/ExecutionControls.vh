@@ -23,7 +23,7 @@
 `define REMU_OP    5'd18
 `define PASS_B_OP  5'd19
 
-// Operand mux selections shared by InstructionDecoder and ALU_top.
+// Operand mux selections shared by InstructionDecoder and ExecuteStage.
 `define ALUSRC_RS2    2'b00
 `define ALUSRC_IMM    2'b01
 `define ALUSRC_PC_IMM 2'b10
