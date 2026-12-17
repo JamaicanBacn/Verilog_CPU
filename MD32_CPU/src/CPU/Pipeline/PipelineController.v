@@ -22,6 +22,10 @@ reg fetch_pending, data_pending, ex_started, system_pending;
 assign retire = !wb_bubble && !reset;
 wire wb_ready = !reset && (wb_bubble || retire);
 
+wire branch_redirect = branch_taken && exmem_enable;
+
+
+
 // MEM holds a load or store through request acceptance and response.
 assign data_misaligned = !mem_bubble && memory_access && misaligned;
 assign d_req_valid = !reset && !mem_bubble && memory_access && !misaligned && !data_pending;
@@ -51,21 +55,22 @@ wire id_ready = ifid_bubble || idex_enable || execute_system;
 // interface serialized until each instruction carries its own PC.
 wire if_ready = !fetch_pending && id_ready;
 wire empty = ifid_bubble && ex_bubble && mem_bubble && wb_bubble;
-assign i_req_valid = !reset && empty && if_ready;
+assign i_req_valid = !reset && if_ready;
 assign i_rsp_ready = fetch_pending && id_ready;
 assign fetched = i_rsp_ready && i_rsp_valid && !i_rsp_error;
 assign fetch_error = i_rsp_ready && i_rsp_valid && i_rsp_error;
-assign pc_enable = retire || execute_system;
+
+assign pc_enable = fetched;
 
 // Flush wins over enable in the registers. Clear a departing instruction
 // only if no replacement arrives, unless a system redirect discards it.
-assign ifid_flush = system_redirect || ((execute_system || idex_enable) && !fetched);
-assign idex_flush = system_redirect || (exmem_enable && !idex_enable);
+assign ifid_flush = branch_taken || system_redirect || ((execute_system || idex_enable) && !fetched);
+assign idex_flush = branch_taken || system_redirect || (exmem_enable && !idex_enable);
 assign exmem_flush = system_redirect || (memwb_enable && !exmem_enable);
 assign memwb_flush = system_redirect || (retire && !memwb_enable);
 
 // A pending operation must still have its owning stage.
-assign fault = (fetch_pending && !empty) || (data_pending && mem_bubble) ||
+assign fault = (data_pending && mem_bubble) ||
                (ex_started && ex_bubble) || (system_pending && ifid_bubble);
 
 always @(posedge sys_clk) begin
